@@ -1,0 +1,70 @@
+name: Verify, refresh and publish pilot
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: tidefolk-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Commit the generated package-lock.json after the first successful install.
+      - name: Install pinned dependencies
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - run: npm test
+      - run: npm run typecheck
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - name: Save browser results and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-results
+          path: test-results/
+          if-no-files-found: ignore
+      - name: Restore shared live snapshots
+        uses: actions/cache/restore@v4
+        with:
+          path: public/data/forecasts.json
+          key: forecast-unused-${{ github.run_id }}
+          restore-keys: forecast-v1-
+      - name: Refresh forecasts (retain old timestamps on failure)
+        id: refresh
+        continue-on-error: true
+        run: npm run refresh
+      - name: Save snapshots, including partial failures
+        uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: public/data/forecasts.json
+          key: forecast-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Announce refresh problems
+        if: steps.refresh.outcome == 'failure'
+        run: echo '::warning::Forecast refresh incomplete. Site displays missing/stale data explicitly.'
+      - name: Build
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}/
+        run: npm run build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - name: Publish
+        id: deploy
+        uses: actions/deploy-pages@v4
