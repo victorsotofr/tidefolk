@@ -61,10 +61,14 @@ jobs:
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
         run: npm run build
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      # Pages needs a public repo on the free plan; set repo variable PAGES_ENABLED=true once it is.
+      - if: vars.PAGES_ENABLED == 'true'
+        uses: actions/configure-pages@v5
+      - if: vars.PAGES_ENABLED == 'true'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: dist
       - name: Publish
+        if: vars.PAGES_ENABLED == 'true'
         id: deploy
         uses: actions/deploy-pages@v4
