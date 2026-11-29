@@ -33,7 +33,7 @@ This audit covers reachable states of the atlas, forecast and data pipeline, pla
 
 Regression names refer to the [browser suite](../tests/browser/app.spec.ts), [account fixture suite](../tests/browser/account.spec.ts), [launch tests](../tests/launch.test.ts), [forecast and preset tests](../tests/atlas.test.ts), [provider tests](../tests/refresh.test.ts), and [engine tests](../tests/engine.test.ts). The browser tests use isolated provider fixtures, delayed callbacks and requests, and same-origin tabs. The Asia/Kolkata time grids were also verified via the public forecast and marine endpoints.
 
-The current revision passed the type check, 41 unit tests, 91 desktop and mobile atlas tests with one mobile skip, 12 hosted account browser fixture tests, and the PostgreSQL account, deletion and concurrency checks. Each second-pass browser regression was also run with its fix disabled and failed. The built local app also passed a browser check for the Google redirect and HTTP-only flow cookie. The PostgreSQL account and concurrency checks passed. The Docker smoke test exercised a shared Redis quota across two replicas, and the Kubernetes resource schemas validated.
+The current revision passed the type check, 41 unit tests, 93 desktop and mobile atlas tests with one mobile skip, 16 hosted account browser fixture tests, and the PostgreSQL account, deletion and concurrency checks. Each second-pass browser regression was also run with its fix disabled and failed. The built local app also passed a browser check for the Google redirect and HTTP-only flow cookie. The PostgreSQL account and concurrency checks passed. The Docker smoke test exercised a shared Redis quota across two replicas, and the Kubernetes resource schemas validated.
 
 ## Atlas, navigation, and map rendering
 
@@ -59,6 +59,7 @@ Map rendering states are uninitialized, fallback, ready globe, ready coast, deta
 | Coastal tiles loading | Vector tiles arrive and coverage settles | Detailed | Land background fades in after tile readiness. Raster relief and sky blend with zoom. |
 | Detailed | Camera needs fresh tiles or the source reports an error | Tile loading or fallback | Tile layers can draw progressively and the local coast remains beneath them. |
 | Any basemap phase | Map disposes | Disposed | Abort the style request and detach listeners before the canvas is removed. |
+| Any | Open a spot | Spot camera, neighbours compact | Zoom 13 on desktop and 12 on phones. While a spot is open, other spots render as dots that show their name on hover or focus. Only the open spot and trip stops keep labels. |
 | Detail | Spot, forecast hour, zoom, or rotation changes | Rebuilt direction overlay | Bearings rotate with the map. The green sector requires catalogue or guide exposure. No sector is inferred for a spot with only coordinates. Nearby shifted labels retain their anchors. |
 
 [App](../src/main.tsx), [map](../src/Map.tsx), [coastal map](../src/coastalMap.ts), [directions](../src/mapDirections.ts), [lists](../src/MapLists.tsx).
@@ -86,6 +87,7 @@ Map rendering states are uninitialized, fallback, ready globe, ready coast, deta
 | No spot | Select spot | Loading plus Now, Tomorrow, or requested hour | Late detail responses may only populate the spot that requested them. Regional summaries cannot substitute a preset for an explicit request. |
 | Now or Tomorrow | Open chart and choose an hour, day, high/low, or alert window | Requested hour | The panel, compass, and chat context share the same forecast instant. Compare ISO timestamps as instants. |
 | Requested hour | Snapshot contains or omits that hour | Covered or unavailable hour | Show the absence explicitly. Day navigation may move to the nearest covered day on either side. |
+| Any | Pick a day or hour in the time strip, or step with the arrows | Requested hour | Days start at the spot’s local today. Picking a day keeps the current clock time, or 09:00. Past hours are not offered. |
 | Requested hour | Select a preset or another spot | Preset | Clear the requested instant. Now uses a reading less than an hour old. Tomorrow uses the first reading in the local 09:00 hour. |
 | Coverage available | Change Surf, Freeride, or Wave sailing | Reassessment at the same hour | Thresholds and activity compatibility are independent of data freshness. Freeride uses wind-first matching. |
 | Fresh, compatible, complete daylight | Assess | Poor, Fair, or Good | Poor fails the profile rules. Fair meets them with a lower score or without enough exposure metadata for Good. Good requires a score of at least 75 and documented bearings for the mode. |
@@ -99,6 +101,7 @@ The hourly chart keeps a stable scale across forecast days. A tide trend needs c
 
 | Current | Event | Next | Invariant |
 | --- | --- | --- | --- |
+| Guest, accounts configured | Open a spot or the planner | Assistant locked | The composer is replaced by a sign-in action. `/api/chat` returns 401 without a local session or a verified Supabase bearer token. With no account backend configured the assistant stays open. |
 | Idle, ready, or failed | Submit draft or suggestion | Sending | Save the question and original request parameters. Only one active request per mounted planner. |
 | Sending | Stage, text, or route packet | Streaming | Show progress and response text. Keep a proposed itinerary private until completion. |
 | Streaming | Clean EOF after a terminal success packet | Ready | Save the answer and proposed itinerary in a single scoped update. An empty proposed itinerary is a valid removal. |
@@ -108,7 +111,7 @@ The hourly chart keeps a stable scale across forecast days. A tide trend needs c
 
 The server accepts a validated request, checks its rate limit, then selects deterministic comparison, deterministic regional trip, or model streaming. Tool steps can discover a destination, read a forecast, compare or scan windows, or build or revise a route. A finished response emits a terminal packet. A tool or provider failure may recover from already computed data or emit an error. For flexible regional trips, the planner compares windows across consecutive dates and partitions the chosen period into stays. A session needs two adjacent matching forecast hours in the same local day.
 
-[planner UI](../src/Planner.tsx), [chat endpoint](../api/chat.ts), [planner tools](../server/planner.ts), [window selection](../src/engine.ts).
+[planner UI](../src/Planner.tsx), [assistant access](../server/assistant-access.ts), [chat endpoint](../api/chat.ts), [planner tools](../server/planner.ts), [window selection](../src/engine.ts).
 
 ## Library and durable storage
 

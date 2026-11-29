@@ -196,7 +196,7 @@ test('returning from Google through the back-forward cache can start sign-in aga
   await page.getByRole('button', { name: 'Continue with Google' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-left-for-google', 'true');
   const button = () => page.evaluate(() => {
-    const start = [...document.querySelectorAll('button')].find((item) => /Google/.test(item.textContent ?? ''));
+    const start = [...document.querySelectorAll('aside[aria-label="Library"] button')].find((item) => /Google/.test(item.textContent ?? ''));
     return start ? (start.disabled ? 'disabled:' : 'enabled:') + start.textContent : 'missing';
   });
   await expect.poll(button).toBe('disabled:Opening Google…');
@@ -230,4 +230,26 @@ test('deleting the account asks for confirmation, signs out and forgets account 
   expect(deleted).toBe(true);
   expect(await page.evaluate((id) => Object.keys(localStorage).filter((key) => key.includes(id)), id)).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('tidefolk-bookmark:tamri'))).toBe('true');
+});
+
+test('guests see a sign-in action and a locked assistant, signed-in riders can ask', async ({ page }) => {
+  await page.route('https://tiles.openfreemap.org/**', (route) => route.abort());
+  await page.route(host + '/**', (route) => route.fulfill({ json: [] }));
+  await page.goto('/?spot=tamri');
+  await expect(page.getByRole('navigation', { name: 'Atlas controls' }).getByRole('button', { name: 'Sign in' })).toBeVisible();
+  const assistant = page.getByRole('group', { name: 'Tidefolk assistant' });
+  await expect(assistant).toContainText('once you sign in');
+  await expect(page.getByRole('textbox', { name: 'Ask Tidefolk' })).toHaveCount(0);
+  // The endpoint refuses guests even if the interface is bypassed.
+  expect((await page.request.post('/api/chat', { data: { messages: [{ role: 'user', content: 'hi' }] } })).status()).toBe(401);
+});
+
+test('a signed-in rider has the assistant and an Account button in the header', async ({ page }) => {
+  await signedIn(page);
+  await page.route(host + '/**', (route) => new URL(route.request().url()).pathname.startsWith('/auth/')
+    ? route.fulfill({ status: 204 }) : route.fulfill({ json: [] }));
+  await page.goto('/?spot=tamri');
+  await expect(page.getByRole('textbox', { name: 'Ask Tidefolk' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Atlas controls' }).getByRole('button', { name: 'Your account' }).click();
+  await expect(page.getByText('Signed in', { exact: true })).toBeVisible();
 });

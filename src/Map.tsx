@@ -341,12 +341,18 @@ export function AtlasMap(props: {
       if (!stop && !selected && (showClusters || (!nearby && (!inLayer || !visible.contains([s.lon, s.lat]))))) continue;
       const reading = props.readings[s.id];
       const el = document.createElement('button');
+      // With a spot open, neighbours shrink to dots so the open spot and its forecast stay readable.
+      const compact = !!props.selectedId && !selected && !stop;
       el.className = 'marker pin ' + (stop ? 'routepin' : (reading?.tone ?? 'neutral')) +
         (bookmarked ? ' bookmarked' : nearby ? ' nearby-pin' : ' discovery-pin') +
-        (selected ? ' selected-pin' : '') + (selected && showDirections ? ' direction-anchor' : '');
-      el.textContent = stop
+        (selected ? ' selected-pin' : '') + (selected && showDirections ? ' direction-anchor' : '') +
+        (compact ? ' compact-pin' : '');
+      const name = document.createElement('span');
+      name.className = 'pin-name';
+      name.textContent = stop
         ? index + 1 + ' · ' + s.name
         : s.name + (!nearby && reading?.label ? ' · ' + reading.label : '');
+      el.append(name);
       el.setAttribute('aria-label', stop
         ? s.name + ' · ' + stop.date + ' · ' + stop.window
         : s.name + (bookmarked ? ' · saved' : nearby && !selected ? ' · nearby' : ''));
@@ -356,7 +362,7 @@ export function AtlasMap(props: {
         opacityWhenCovered: 0,
       }).setLngLat([s.lon, s.lat]).addTo(m);
       markers.push(marker);
-      if (showDirections && !stop && !selected) nearbyPins.push(marker);
+      if (showDirections && !stop && !selected && !compact) nearbyPins.push(marker);
     }
     const coords = props.route
       .map((x) => spots.find((s) => s.id === x.id)!)

@@ -13,6 +13,13 @@ type LibraryData = { places: SavedPlace[]; lists: PrivateList[]; profile?: Rider
 type Result = { error: { code?: string } | null };
 const loadError = 'Could not load your account library.';
 
+/** Credentials for the assistant endpoint. Local accounts use the same-origin session cookie. */
+export async function assistantHeaders(): Promise<Record<string, string>> {
+  if (!client) return {};
+  const { data } = await client.auth.getSession();
+  return data.session ? { Authorization: 'Bearer ' + data.session.access_token } : {};
+}
+
 export function configuredAccount() {
   return !!client;
 }

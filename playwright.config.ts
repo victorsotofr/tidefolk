@@ -2,7 +2,11 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: './tests/browser',
   fullyParallel: true,
-  workers: 2,
+  // GitHub runners have two cores and render WebGL in software. Run one test at a time there with wider timeouts.
+  workers: process.env.CI ? 1 : 2,
+  timeout: process.env.CI ? 90_000 : 30_000,
+  expect: { timeout: process.env.CI ? 15_000 : 5_000 },
+  retries: process.env.CI ? 1 : 0,
   use: {
     channel: process.env.PLAYWRIGHT_CHANNEL,
     baseURL: process.env.TEST_BASE_URL || 'http://127.0.0.1:5179',

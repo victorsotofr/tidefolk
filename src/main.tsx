@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
   SlidersHorizontal,
   MapPinPlus,
+  UserRound,
 } from 'lucide-react';
 import { AtlasMap, type Target } from './Map';
 import { Search } from './Search';
@@ -77,6 +78,8 @@ function savedActivity(): ActiveStyle {
   return value.style === 'freeride' || value.style === 'wave' ? value.style : 'surf';
 }
 type LibrarySection = 'Places' | 'Trips' | 'Account';
+// Close enough that neighbours read as context on desktop. Phones keep a wider view above the bottom sheet.
+const spotZoom = () => innerWidth > 740 ? 13 : 12;
 function App({ account }: { account: AccountSession }) {
   const accountId = account.id;
   const cloud = useAccountLibrary(accountId);
@@ -136,6 +139,14 @@ function App({ account }: { account: AccountSession }) {
   const alerts = useSpotAlerts(bookmarks, activityStyle, accountId
     ? { id: accountId, preferences: cloudPreferences, set: cloud.setAlert } : undefined);
   const cloudBusy = !!accountId && (cloud.busy || !cloud.data);
+  // The assistant is for signed-in riders whenever sign-in exists.
+  const signInToChat = account.configured && !accountId ? () => void account.signIn() : undefined;
+  function openAccount() {
+    setPinEditor({ phase: 'idle' });
+    setLibrarySection('Account');
+    setTab('Library');
+    editProfile(false);
+  }
   const watchingAny = Object.keys(cloudPreferences).length > 0;
   useEffect(() => {
     if (!accountId || !watchingAny || alerts.permission !== 'granted') return;
@@ -215,7 +226,7 @@ function App({ account }: { account: AccountSession }) {
     setScope(useCurrent ? scope : 'spot:' + s.id);
     setPlanning(false);
     showSpot(s);
-    fly({ lon: s.lon, lat: s.lat, zoom: 12 });
+    fly({ lon: s.lon, lat: s.lat, zoom: spotZoom() });
   }
   function openMention(id: string, time?: string) {
     const spot = spots.find((entry) => entry.id === id);
@@ -224,7 +235,7 @@ function App({ account }: { account: AccountSession }) {
     setPlanning(false);
     showSpot(spot);
     if (time) setHour(time);
-    fly({ lon: spot.lon, lat: spot.lat, zoom: 12 });
+    fly({ lon: spot.lon, lat: spot.lat, zoom: spotZoom() });
   }
   function openTrip(trip: SavedTrip) {
     setPinEditor({ phase: 'idle' });
@@ -508,6 +519,14 @@ function App({ account }: { account: AccountSession }) {
           tidefolk
         </a>
         <nav aria-label="Atlas controls">
+          {account.configured && (accountId
+            ? <button className="account-trigger signed-in" type="button" aria-label="Your account" onClick={openAccount}>
+                <UserRound size={17} /> <span>Account</span>
+              </button>
+            : <button className="account-trigger" type="button" disabled={account.busy}
+                onClick={() => void account.signIn()}>
+                <UserRound size={17} /> <span>{account.busy ? 'Opening Google…' : 'Sign in'}</span>
+              </button>)}
           <button className="library-trigger" type="button" aria-label="Library" aria-expanded={tab === 'Library'}
             onClick={() => tab === 'Library' ? setTab('') : openLibrary()}>
             <LibraryBig size={18} /> <span>Library</span>
@@ -665,6 +684,7 @@ function App({ account }: { account: AccountSession }) {
             updateTrip={!!savedTrip}
             focusComposer={false}
             resetConversation={newConversation}
+            signInToChat={signInToChat}
           />
         )}
         {newPin && (
@@ -689,7 +709,7 @@ function App({ account }: { account: AccountSession }) {
               openStop={(id) => openSpot(spots.find((s) => s.id === id)!)}
               openMention={openMention}
               saveTrip={saveTrip} tripSaved={tripSaved} updateTrip={!!savedTrip}
-              focusComposer resetConversation={newConversation}>
+              focusComposer resetConversation={newConversation} signInToChat={signInToChat}>
               <div className="spotbody">
                 <header><h2>Plan a trip</h2><button aria-label="Close trip planner" onClick={close}><X size={18} /></button></header>
               </div>

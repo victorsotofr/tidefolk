@@ -10,6 +10,7 @@ import { tideTrend } from './tide';
 import type { ActiveStyle, ForecastSnapshot, Spot, RidingPreferences } from './types';
 import type { Reading, Selection, Stop } from './conditions';
 import { Planner, type ConversationProps, type TripActions } from './Planner';
+import { TimeStrip } from './TimeStrip';
 import { AlertButton } from './AlertButton';
 import { TidePreview } from './TidePreview';
 import { MapConditions } from './MapConditions';
@@ -184,6 +185,7 @@ export function SpotPanel({
                 : selectedHour ? 'Requested hour unavailable' : 'Local time unavailable'}
             </span>
           </div>
+          <TimeStrip data={data} spot={spot} time={selectedHour ?? h?.time} selectHour={selectHour} />
           {(h?.waterTemperature != null || h?.airTemperature != null) && <dl className="temperature-readings" aria-label="Model temperatures">
             {h?.waterTemperature != null && <div><dt><Droplet size={14} /> Sea surface</dt><dd>{Math.round(h.waterTemperature)} °C</dd></div>}
             {h?.airTemperature != null && <div><dt><Thermometer size={14} /> Air</dt><dd>{Math.round(h.airTemperature)} °C</dd></div>}

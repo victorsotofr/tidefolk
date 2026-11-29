@@ -2319,3 +2319,94 @@ main:not(:has(.sponsor)) > .app-store-link { top: 80px; }
   .app-store-link { top: 145px; }
   main:not(:has(.sponsor)) > .app-store-link { top: 65px; }
 }
+
+/* Neighbouring spots while a spot is open: a dot, with the name on hover or keyboard focus. */
+.pin.compact-pin, .pin.compact-pin.good, .pin.compact-pin.limited, .pin.compact-pin.neutral {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 4px #1b405433;
+}
+.pin.compact-pin::before { margin: 0; }
+.pin.compact-pin .pin-name {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: white;
+  color: #1c3b62;
+  font-size: 12px;
+  white-space: nowrap;
+  box-shadow: 0 2px 7px #1b405429;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s;
+}
+.pin.compact-pin:hover, .pin.compact-pin:focus-visible { z-index: 3; }
+.pin.compact-pin:hover .pin-name, .pin.compact-pin:focus-visible .pin-name { opacity: 1; }
+
+/* Sign-in is the primary action in the header for guests. */
+.top nav .account-trigger:not(.signed-in) {
+  color: white;
+  background: var(--blue);
+}
+.top nav .account-trigger:not(.signed-in):hover { background: #174f9b; }
+.top nav .account-trigger:disabled { opacity: .7; }
+.top nav .account-trigger.signed-in { color: var(--muted); }
+@media (max-width: 400px) {
+  .top nav .account-trigger.signed-in span { display: none; }
+}
+.compose.chat-locked {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.compose.chat-locked p { margin: 0; font-size: 14px; color: var(--muted); }
+.compose.chat-locked p strong { color: var(--ink, #10263d); }
+
+/* Day and hour picker under the forecast time choices. */
+.time-strip { display: grid; gap: 6px; margin: 2px 0 10px; }
+.time-days, .time-hours {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.time-days::-webkit-scrollbar, .time-hours::-webkit-scrollbar { display: none; }
+.time-days button, .time-hours button {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: white;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.time-hours button { padding: 4px 8px; font-variant-numeric: tabular-nums; }
+.time-hours button.night { color: var(--muted); background: #f1f4f8; }
+.time-days button[aria-pressed='true'], .time-hours button[aria-pressed='true'] {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: white;
+}
+.time-hours-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.time-hours { flex: 1; min-width: 0; }
+.time-step {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--blue);
+  background: var(--blue-wash);
+}
+.time-step:disabled { opacity: .35; }

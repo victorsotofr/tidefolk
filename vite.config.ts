@@ -58,7 +58,7 @@ function api(): Plugin {
   };
 }
 export default defineConfig(({ mode }) => {
-  Object.assign(process.env, loadEnv(mode, process.cwd(), ['MISTRAL_', 'OPEN_METEO_', 'REDIS_', 'GOOGLE_', 'TIDEFOLK_AUTH_', 'BETTER_AUTH_', 'VAPID_']));
+  Object.assign(process.env, loadEnv(mode, process.cwd(), ['MISTRAL_', 'OPEN_METEO_', 'REDIS_', 'GOOGLE_', 'TIDEFOLK_AUTH_', 'BETTER_AUTH_', 'VAPID_', 'VITE_SUPABASE_']));
   return {
     base: process.env.BASE_PATH || '/',
     worker: { format: 'es' },

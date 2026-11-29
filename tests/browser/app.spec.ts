@@ -439,6 +439,11 @@ test('Côte des Basques tide curve shows local guidance and selects a forecast h
 test('local pins and the nearby list are available with Saved selected', async ({ page }) => {
   await find(page, 'Biarritz');
   await expect(page.locator('.nearby-pin').filter({ hasText: 'Les Cavaliers' })).toBeAttached();
+  // With a spot open, neighbours are unlabelled dots until hovered, so the open spot stays readable.
+  const neighbour = page.locator('.nearby-pin.compact-pin').filter({ hasText: 'Les Cavaliers' });
+  await expect(neighbour).toBeAttached();
+  expect(await neighbour.locator('.pin-name').evaluate((el) => getComputedStyle(el).opacity)).toBe('0');
+  await expect(page.locator('.selected-pin')).not.toHaveClass(/compact-pin/);
   await page.getByRole('button', { name: /Nearby breaks/ }).click();
   const list = page.getByRole('list', { name: 'Nearby breaks' });
   await expect(list).toContainText('Côte des Basques');
@@ -924,4 +929,21 @@ test('coastal details wait for tiles while the same map keeps displaying the coa
   await page.getByRole('button', { name: 'Reset globe' }).click();
   await expect(map).toHaveAttribute('data-globe', 'true');
   await expect(map).toHaveAttribute('data-space', 'true');
+});
+test('the day and hour strip changes the forecast instant without opening a chart', async ({ page }) => {
+  await find(page, 'Tamri');
+  const days = page.getByRole('group', { name: 'Forecast day' });
+  await expect(days.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true');
+  const second = days.getByRole('button').nth(1);
+  const dayName = (await second.textContent())!.split(' ')[0];
+  await second.click();
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  const hours = page.getByRole('group', { name: 'Forecast hour' });
+  await hours.getByRole('button', { name: '15:00 local' }).click();
+  await expect(page.locator('.timebar')).toContainText(dayName + ', 15:00');
+  await page.getByRole('button', { name: 'Later hour' }).click();
+  await expect(page.locator('.timebar')).toContainText(dayName + ', 16:00');
+  await expect(page.getByRole('group', { name: 'Forecast time' }).getByRole('button', { name: 'Now' })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('group', { name: 'Forecast time' }).getByRole('button', { name: 'Now' }).click();
+  await expect(days.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true');
 });

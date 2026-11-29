@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { makeSignature } from 'better-auth/crypto';
 import { localAuth } from '../server/local-auth.ts';
 import { fetchLocalAccount } from '../server/local-account.ts';
+import { assistantAllowed } from '../server/assistant-access.ts';
 
 test('local Google OAuth protects its callback and keeps libraries isolated by session', async () => {
   const origin = 'http://127.0.0.1:5188';
@@ -47,6 +48,9 @@ test('local Google OAuth protects its callback and keeps libraries isolated by s
     }
     const a = await session('rider-a@example.test');
     const b = await session('rider-b@example.test');
+    // The assistant requires a signed-in session when local accounts are configured.
+    assert.equal(await assistantAllowed(new Request(origin + '/api/chat', { method: 'POST' })), false);
+    assert.equal(await assistantAllowed(new Request(origin + '/api/chat', { method: 'POST', headers: { cookie: a } })), true);
     const library = '/api/account/library';
     assert.equal((await post(library, { action: 'create-list', name: 'Coast trip' }, a, 'http://bad.test')).status, 403);
     assert.equal((await post(library, { action: 'create-list', name: 'Coast trip' }, a)).status, 200);

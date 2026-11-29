@@ -1,3 +1,4 @@
+import { assistantHeaders } from './account';
 import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { ArrowUp, ArrowUpRight, Bookmark, Check, CornerDownRight } from 'lucide-react';
 import type { Spot, RidingPreferences } from './types';
@@ -102,6 +103,8 @@ export interface TripActions {
   openStop: (id: string) => void;
   openMention: (id: string, time?: string) => void;
   resetConversation: () => void;
+  /** Set when the assistant needs sign-in. Starts Google sign-in. */
+  signInToChat?: () => void;
 }
 export function Planner({
   children,
@@ -119,6 +122,7 @@ export function Planner({
   openStop,
   openMention,
   resetConversation,
+  signInToChat,
   messages: history,
   saveMessages: save,
   draft: value,
@@ -180,7 +184,7 @@ export function Planner({
     try {
       const r = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...await assistantHeaders() },
         signal: c.signal,
         body: JSON.stringify({
           messages: msgs.slice(-10).map(({ role, content, card, sessions }) => {
@@ -194,7 +198,9 @@ export function Planner({
       });
       if (!r.ok)
         throw Error(
-          r.status === 503
+          r.status === 401
+            ? 'Sign in to use the assistant.'
+            : r.status === 503
             ? 'Chat is unavailable.'
             : r.status === 429
               ? 'Please retry in a minute.'
@@ -325,7 +331,10 @@ export function Planner({
           )}
         </div>
       </div>
-      <div className="compose">
+      {signInToChat ? <div className="compose chat-locked" role="group" aria-label="Tidefolk assistant">
+        <p><strong>Ask Tidefolk</strong> about conditions, best windows and trips once you sign in.</p>
+        <button type="button" className="plan-trip" onClick={signInToChat}>Sign in with Google</button>
+      </div> : <div className="compose">
         <div className="suggestions">
           {spot && !route.length &&
             (!history.length ||
@@ -396,7 +405,7 @@ export function Planner({
             <ArrowUp size={18} />
           </button>
         </form>
-      </div>
+      </div>}
     </section>
   );
 }

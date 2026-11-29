@@ -1,4 +1,5 @@
 import { streamText, stepCountIs } from 'ai';
+import { assistantAllowed } from '../server/assistant-access.ts';
 import { z } from 'zod';
 import { planner } from '../server/planner.ts';
 import { chatModel } from '../server/provider.ts';
@@ -124,6 +125,7 @@ function scanAnswer(output: {
 }
 export async function POST(req: Request) {
   if (req.method !== 'POST') return new Response('Use POST', { status: 405 });
+  if (!await assistantAllowed(req)) return new Response('Sign in to use the assistant.', { status: 401 });
   const ip = req.headers.get('x-vercel-forwarded-for') ?? 'local',
     now = Date.now();
   let count: number;

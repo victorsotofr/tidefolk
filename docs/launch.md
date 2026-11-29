@@ -61,7 +61,7 @@ Create a Google **Web application** client in the dedicated project. Configure t
 | Setting | Where it goes | Purpose |
 | --- | --- | --- |
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | Vercel build env or Docker build arguments | Public Supabase connection. Use the publishable key. |
-| `MISTRAL_API_KEY` | Runtime secret | Mistral-backed planner. |
+| `MISTRAL_API_KEY` | Runtime secret | Mistral-backed planner. When an account backend is configured, only signed-in riders can use it. On Vercel, also expose `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to functions so `/api/chat` can verify the bearer token. |
 | `OPEN_METEO_API_KEY` | Runtime secret | Commercial marine, weather and scheduled refresh requests. Forecast metadata omits the key. |
 | `REDIS_URL` | Runtime secret | Shared chat quota and forecast cache for standalone replicas. Use a managed TLS endpoint for a deployed cluster. |
 | `VITE_IOS_APP_URL` | Optional public build variable | App Store button once the product URL is available. |
