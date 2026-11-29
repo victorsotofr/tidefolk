@@ -4,14 +4,14 @@ Tidefolk is a globe-first atlas of surf breaks and windsurf spots. Search by bre
 
 ## Spot data
 
-The catalogue combines guide-backed spots with a worldwide [OpenStreetMap extract](src/data/osm-spots.json). Data in that extract is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Imported entries carry a link to their source object. The extract excludes clear retail and training tags and keeps mapped beaches, launch areas and other sport locations. Local exposure is left unverified for imported and personal spots. The catalogue also includes registered surf and windsurf sites from the French Ministry of Sports under Licence Ouverte 2.0. Refresh that separate source with `python3 scripts/import-data-es.py`. [Data ES](https://www.data.gouv.fr/datasets/data-es-recensement-des-equipements-sportifs-et-lieux-de-pratique-complet-1)
+The catalogue combines guide-backed spots with a worldwide [OpenStreetMap extract](src/data/osm-spots.json). Data in that extract is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Imported entries carry a link to their source object. The extract excludes clear retail and training tags and keeps mapped beaches, launch areas and other sport locations. Kitesurf areas are listed for windsurf when they lie on mapped water or within 3 km of the sea. Pass `--coastline` with [Natural Earth coastline](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-coastline/) GeoJSON to apply that filter. Local exposure is left unverified for imported and personal spots. The catalogue also includes registered surf and windsurf sites from the French Ministry of Sports under Licence Ouverte 2.0. Refresh that separate source with `python3 scripts/import-data-es.py`. [Data ES](https://www.data.gouv.fr/datasets/data-es-recensement-des-equipements-sportifs-et-lieux-de-pratique-complet-1)
 
-To refresh the extract, run the query below on an Overpass instance, download [Natural Earth Admin 0 Countries](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/) as GeoJSON, then run `python scripts/import-osm-spots.py overpass.json countries.geojson` with `shapely` and `timezonefinder` installed.
+To refresh the extract, run the query below on an Overpass instance, download [Natural Earth Admin 0 Countries](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/) as GeoJSON, then run `python scripts/import-osm-spots.py overpass.json countries.geojson --coastline coastline.geojson` with `shapely` and `timezonefinder` installed.
 
 ```
 [out:json][timeout:85];
 (
-  nwr["sport"~"(^|;)[ ]*(surfing|windsurfing)[ ]*(;|$)",i];
+  nwr["sport"~"(^|;)[ ]*(surfing|windsurfing|kitesurfing|kiteboarding)[ ]*(;|$)",i];
   nwr["seamark:type"="water_sport"]["seamark:water_sport:category"~"surf",i];
 );
 out center;
