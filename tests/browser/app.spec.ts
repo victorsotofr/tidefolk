@@ -108,7 +108,7 @@ test('regional summary, panel and planner use the same local morning', async ({
   page,
 }) => {
   await find(page, 'Biarritz');
-  await page.getByRole('button', { name: 'Tomorrow · 09:00' }).click();
+  await page.getByRole('group', { name: 'Forecast day' }).getByRole('button', { name: 'Tomorrow' }).click();
   await expect(page.locator('.panel')).toContainText('Offshore wind');
   await expect(
     page.locator('.pin').filter({ hasText: 'Grande Plage · Offshore wind' }),
@@ -272,7 +272,7 @@ test('the riding picker drops old wave filters and preserves the current forecas
   })));
   await page.reload();
   await find(page, 'Biarritz');
-  await page.getByRole('button', { name: 'Tomorrow · 09:00' }).click();
+  await page.getByRole('group', { name: 'Forecast day' }).getByRole('button', { name: 'Tomorrow' }).click();
   const composer = page.getByLabel('Ask Tidefolk');
   await composer.fill('Could I go earlier?');
   await page.getByRole('button', { name: /Riding profile: Surf/ }).click();
@@ -281,7 +281,7 @@ test('the riding picker drops old wave filters and preserves the current forecas
   await expect(page.getByRole('button', { name: /limits/i })).toHaveCount(0);
   await page.getByRole('button', { name: 'Close riding profile' }).click();
   await expect(composer).toHaveValue('Could I go earlier?');
-  await expect(page.getByRole('button', { name: 'Tomorrow · 09:00' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('group', { name: 'Forecast day' }).getByRole('button', { name: 'Tomorrow' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.outlook')).toContainText('Offshore wind');
 });
 
@@ -361,9 +361,9 @@ test('choosing an hourly forecast updates the wind and swell arrows', async ({ p
   await expect(page.getByRole('region', { name: 'Map conditions' })).toHaveCount(0);
   await expect(page.locator('.temperature-readings')).toContainText('17 °C');
   await expect(page.locator('.temperature-readings')).toContainText('14 °C');
-  await page.getByRole('button', { name: 'Tomorrow · 09:00' }).click();
+  await page.getByRole('group', { name: 'Forecast day' }).getByRole('button', { name: 'Tomorrow' }).click();
   await expect(page.locator('.forecast-judgement')).toContainText(/Good|Fair|Poor/);
-  await page.getByRole('button', { name: 'Now', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to now' }).click();
   await expect(wind).toHaveAttribute('data-bearing', '120');
   await expect(swell).toHaveAttribute('data-bearing', '300');
   const swellHasTwoChevrons = await swell.locator('.map-arrow').evaluate((arrow) =>
@@ -473,12 +473,12 @@ test('Waves chart changes the date and hour used for the spot', async ({ page })
   await page.getByRole('button', { name: 'Waves hourly forecast' }).click();
   const forecast = page.getByRole('region', { name: 'Waves forecast' });
   await expect(forecast.getByRole('img', { name: 'Hourly waves chart' })).toBeVisible();
-  const old = await page.locator('.timebar > span').textContent();
+  const old = await page.locator('.time-caption').textContent();
   const chart = forecast.getByRole('img', { name: 'Hourly waves chart' });
   const scale = await chart.getAttribute('data-scale');
   await expect(chart).toHaveAttribute('data-reference', '1.5');
   await forecast.getByRole('button', { name: 'Next forecast day' }).click();
-  await expect(page.locator('.timebar > span')).not.toHaveText(old!);
+  await expect(page.locator('.time-caption')).not.toHaveText(old!);
   await expect(chart).toHaveAttribute('data-scale', scale!);
 
   await page.getByRole('button', { name: 'Wind hourly forecast' }).click();
@@ -661,7 +661,7 @@ for (const suffix of ['', ' sans résumé']) {
     const time = (await tamri.locator('.session-card-time strong').innerText()).split('–')[0];
     await tamri.click();
     await expect(page.getByRole('heading', { name: 'Tamri', exact: true })).toBeVisible();
-    await expect(page.locator('.timebar')).toContainText(time);
+    await expect(page.locator('.time-caption')).toContainText(time);
     await page.getByText('Local conditions guide', { exact: true }).click();
     await expect(page.getByRole('region', { name: 'Local conditions' })).toContainText('E–SE');
     await expect(cards.getByRole('button', { name: /^Anchor Point/ })).toBeVisible();
@@ -694,7 +694,7 @@ test('saved spot alerts are opt-in and open the forecast window', async ({ page 
   const time = (await next.innerText()).match(/\d{2}:\d{2}/)?.[0];
   await next.click();
   await expect(page.getByRole('heading', { name: 'Grande Plage', exact: true })).toBeVisible();
-  await expect(page.locator('.timebar')).toContainText(time!);
+  await expect(page.locator('.time-caption')).toContainText(time!);
   await page.reload();
   await page.getByRole('button', { name: 'Library', exact: true }).click();
   await expect(bell).toHaveAttribute('aria-pressed', 'true');
@@ -822,11 +822,11 @@ test('an old geolocation callback cannot replace a selected search result', asyn
 
 test('an expired alert hour stays unavailable until the user selects a covered hour', async ({ page }) => {
   await page.goto('/?spot=cote-des-basques&at=2030-01-01T13%3A00%3A00.000Z');
-  await expect(page.locator('.timebar')).toContainText('Requested hour unavailable');
+  await expect(page.locator('.time-caption')).toContainText('Requested hour unavailable');
   await expect(page.locator('.metrics')).not.toContainText('1.2 m');
   await page.getByRole('button', { name: 'Wind hourly forecast' }).click();
   await expect(page.getByRole('region', { name: 'Wind forecast' })).toContainText('Forecast unavailable for the requested hour');
-  await page.getByRole('button', { name: 'Now', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to now' }).click();
   await expect(page.locator('.metrics')).toContainText('1.2 m');
 });
 
@@ -934,16 +934,17 @@ test('the day and hour strip changes the forecast instant without opening a char
   await find(page, 'Tamri');
   const days = page.getByRole('group', { name: 'Forecast day' });
   await expect(days.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true');
-  const second = days.getByRole('button').nth(1);
+  const second = days.getByRole('button').nth(2);
   const dayName = (await second.textContent())!.split(' ')[0];
   await second.click();
   await expect(second).toHaveAttribute('aria-pressed', 'true');
   const hours = page.getByRole('group', { name: 'Forecast hour' });
   await hours.getByRole('button', { name: '15:00 local' }).click();
-  await expect(page.locator('.timebar')).toContainText(dayName + ', 15:00');
+  await expect(page.locator('.time-caption')).toContainText(dayName + ' ');
+  await expect(page.locator('.time-caption')).toContainText('15:00');
   await page.getByRole('button', { name: 'Later hour' }).click();
-  await expect(page.locator('.timebar')).toContainText(dayName + ', 16:00');
-  await expect(page.getByRole('group', { name: 'Forecast time' }).getByRole('button', { name: 'Now' })).toHaveAttribute('aria-pressed', 'false');
-  await page.getByRole('group', { name: 'Forecast time' }).getByRole('button', { name: 'Now' }).click();
+  await expect(page.locator('.time-caption')).toContainText('16:00');
+  await page.getByRole('button', { name: 'Back to now' }).click();
+  await expect(page.getByRole('button', { name: 'Back to now' })).toHaveCount(0);
   await expect(days.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true');
 });

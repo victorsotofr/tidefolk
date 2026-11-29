@@ -58,7 +58,7 @@ function RiderSearch({ library, id }: { library: AccountLibrary; id: string }) {
   }, [prefix, id]);
   return <section className="account-block">
     <h3>Riders</h3>
-    <label>Find by handle<input type="search" value={query} maxLength={24}
+    <label>Find by handle<input type="search" value={query} maxLength={24} placeholder="At least 3 characters"
       onChange={(event) => setQuery(event.target.value)} /></label>
     {results && results.query === prefix && (results.riders.length
       ? <RiderList riders={results.riders} library={library} />

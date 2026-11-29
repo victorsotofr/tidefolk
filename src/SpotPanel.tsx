@@ -1,4 +1,3 @@
-import { Choices, times } from './Choices';
 import type { ReactNode } from 'react';
 import { ForecastDetails } from './ForecastDetails';
 import type { Metric } from './chatContext';
@@ -166,26 +165,15 @@ export function SpotPanel({
               )}
             </div>
           )}
-          <div className="timebar">
-            <Choices
-              label="Forecast time"
-              value={selectedHour ? undefined : when}
-              options={times}
-              onChange={setWhen}
-            />
-            <span>
-              {h
-                ? new Intl.DateTimeFormat('en-GB', {
-                    timeZone: forecastTimezone(h.time, spot.timezone),
-                    weekday: 'short',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    timeZoneName: 'short',
-                  }).format(new Date(h.time))
-                : selectedHour ? 'Requested hour unavailable' : 'Local time unavailable'}
-            </span>
-          </div>
-          <TimeStrip data={data} spot={spot} time={selectedHour ?? h?.time} selectHour={selectHour} />
+          <TimeStrip data={data} spot={spot} time={selectedHour ?? h?.time} explicit={!!selectedHour}
+            when={when} setWhen={setWhen} selectHour={selectHour}
+            caption={h
+              ? new Intl.DateTimeFormat('en-GB', {
+                  timeZone: forecastTimezone(h.time, spot.timezone),
+                  weekday: 'short', day: 'numeric', month: 'short',
+                  hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+                }).format(new Date(h.time))
+              : selectedHour ? 'Requested hour unavailable' : 'Local time unavailable'} />
           {(h?.waterTemperature != null || h?.airTemperature != null) && <dl className="temperature-readings" aria-label="Model temperatures">
             {h?.waterTemperature != null && <div><dt><Droplet size={14} /> Sea surface</dt><dd>{Math.round(h.waterTemperature)} °C</dd></div>}
             {h?.airTemperature != null && <div><dt><Thermometer size={14} /> Air</dt><dd>{Math.round(h.airTemperature)} °C</dd></div>}

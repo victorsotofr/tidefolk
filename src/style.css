@@ -2410,3 +2410,50 @@ main:not(:has(.sponsor)) > .app-store-link { top: 80px; }
   background: var(--blue-wash);
 }
 .time-step:disabled { opacity: .35; }
+
+/* Account panel: full-width fields, readable spacing, independent of the generic library form styles. */
+.index .account-content { gap: 12px; padding-top: 4px; }
+.index .account-content > .account-row:first-child {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: white;
+}
+.index .account-block { gap: 10px; padding: 14px; }
+.index .account-content label {
+  display: grid;
+  justify-content: stretch;
+  gap: 6px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.index .account-content :is(input:not([type='checkbox']), select) {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: white;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
+}
+.index .account-content .account-row > :is(input, select) { width: 0; flex: 1 1 auto; }
+.index .account-content .rider-consent {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.index .account-content .rider-consent input { width: 17px; height: 17px; margin: 0; accent-color: var(--blue); }
+.index .account-block p { margin: 0; }
+.index .account-block .account-action { justify-self: start; }
+.index .account-action:disabled { opacity: .45; }
+.index .account-content h4 { margin-top: 4px; font-size: 13px; color: var(--muted); }
+.time-caption-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-height: 22px; }
+.time-caption { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.time-caption-row .text-action { font-size: 12.5px; }
