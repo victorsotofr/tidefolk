@@ -203,3 +203,31 @@ test('returning from Google through the back-forward cache can start sign-in aga
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   await expect.poll(button).toBe('enabled:Continue with Google');
 });
+
+test('deleting the account asks for confirmation, signs out and forgets account data in this browser', async ({ page }) => {
+  await signedIn(page);
+  await page.addInitScript(({ id }) => {
+    localStorage.setItem('tidefolk-account:' + id + ':trip:t1', '{}');
+    localStorage.setItem('tidefolk-bookmark:tamri', 'true');
+  }, { id });
+  let deleted = false;
+  await page.route(host + '/**', (route) => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.pathname === '/rest/v1/rpc/delete_own_account') {
+      expect(req.method()).toBe('POST');
+      deleted = true;
+      return route.fulfill({ status: 204 });
+    }
+    if (url.pathname.startsWith('/auth/')) return route.fulfill({ status: 204 });
+    return route.fulfill({ json: [] });
+  });
+  await page.goto('/?account=1');
+  await page.getByRole('button', { name: 'Delete account…' }).click();
+  const confirm = page.getByRole('group', { name: 'Delete account' });
+  await expect(confirm).toContainText('cannot be undone');
+  await confirm.getByRole('button', { name: 'Delete account', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  expect(deleted).toBe(true);
+  expect(await page.evaluate((id) => Object.keys(localStorage).filter((key) => key.includes(id)), id)).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem('tidefolk-bookmark:tamri'))).toBe('true');
+});

@@ -32,6 +32,58 @@ async function localChange(body: object): Promise<Result> {
   return response.json();
 }
 
+/** Remove trips, drafts and alert delivery records kept in this browser for a deleted account. */
+function forgetAccountStorage(id: string) {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index) ?? '');
+    for (const key of keys) {
+      if (key.startsWith('tidefolk-account:' + id + ':') || key.startsWith('tidefolk-alert-sent:' + id + ':')) localStorage.removeItem(key);
+    }
+  } catch {}
+}
+
+async function deviceSubscription() {
+  const registration = await navigator.serviceWorker?.getRegistration(import.meta.env.BASE_URL);
+  return registration?.pushManager?.getSubscription();
+}
+
+async function unsubscribeDevicePush() {
+  try {
+    const subscription = await deviceSubscription();
+    if (!subscription) return;
+    await fetch('/api/account/push', localPost({ action: 'unsubscribe', endpoint: subscription.endpoint }));
+    await subscription.unsubscribe();
+  } catch {}
+}
+
+function keyBytes(base64url: string) {
+  const text = atob(base64url.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - base64url.length % 4) % 4));
+  return Uint8Array.from(text, (char) => char.charCodeAt(0));
+}
+
+/**
+ * Register this device for closed-app alerts on the local account server.
+ * Runs when a signed-in rider has an alert and notification permission. Hosted Supabase accounts have no sender yet.
+ */
+export async function syncDevicePush(signal: AbortSignal) {
+  if (client || !('PushManager' in window) || Notification.permission !== 'granted') return false;
+  const { publicKey } = await localRequest<{ publicKey: string | null }>('/api/account/push', { signal });
+  if (!publicKey || signal.aborted) return false;
+  await navigator.serviceWorker.register(import.meta.env.BASE_URL + 'notifications.js');
+  const registration = await navigator.serviceWorker.ready;
+  let subscription = await registration.pushManager.getSubscription();
+  const key = keyBytes(publicKey);
+  const current = subscription?.options.applicationServerKey;
+  if (subscription && current && !key.every((byte, index) => new Uint8Array(current)[index] === byte)) {
+    await subscription.unsubscribe();
+    subscription = null;
+  }
+  subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  if (signal.aborted) return false;
+  const response = await fetch('/api/account/push', { ...localPost({ action: 'subscribe', subscription: subscription.toJSON() }), signal });
+  return response.ok;
+}
+
 export function useAccountSession(signInError = false) {
   const [session, setSession] = useState<{ configured: boolean; id?: string }>();
   const [error, setError] = useState(signInError ? 'Google sign-in could not finish. Try again.' : '');
@@ -96,6 +148,8 @@ export function useAccountSession(signInError = false) {
         const { error } = await client.auth.signOut({ scope: 'local' });
         if (error) throw error;
       } else {
+        // Stop closed-app alerts for this account on this device before the session ends.
+        await unsubscribeDevicePush();
         await localRequest('/api/auth/sign-out', localPost({}));
         sessionVersion.current++;
         setSession({ configured: true });
@@ -103,7 +157,30 @@ export function useAccountSession(signInError = false) {
     } catch { setError('Sign-out could not complete. Try again.'); }
     finally { setBusy(false); }
   }
-  return { id: session?.id, configured: !!session?.configured, checking: session === undefined, error, busy, signIn, signOut };
+  async function deleteAccount() {
+    const id = session?.id;
+    if (busy || !id) return false;
+    setError('');
+    setBusy(true);
+    try {
+      if (client) {
+        const { error } = await client.rpc('delete_own_account');
+        if (error) throw error;
+        await client.auth.signOut({ scope: 'local' });
+      } else {
+        await unsubscribeDevicePush();
+        await localRequest('/api/account/delete', localPost({}));
+        sessionVersion.current++;
+        setSession({ configured: true });
+      }
+      forgetAccountStorage(id);
+      return true;
+    } catch {
+      setError('Your account could not be deleted. Try again.');
+      return false;
+    } finally { setBusy(false); }
+  }
+  return { id: session?.id, configured: !!session?.configured, checking: session === undefined, error, busy, signIn, signOut, deleteAccount };
 }
 
 const place = (spot: Spot, user_id: string) => ({

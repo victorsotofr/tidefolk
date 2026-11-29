@@ -61,5 +61,17 @@ test('local Google OAuth protects its callback and keeps libraries isolated by s
     assert.equal((await (await get(library, a)).json()).lists[0].private_list_spots[0].spot_id, 'tamri');
     assert.equal((await post('/api/auth/sign-out', {}, a)).status, 200);
     assert.equal((await get(library, a)).status, 401);
+
+    // Deleting an account removes its user, sessions and library, and leaves other riders untouched.
+    assert.equal((await post('/api/account/delete', {}, b, 'http://bad.test')).status, 403);
+    assert.equal((await post(library, { action: 'import', places: [bookmark] }, b)).status, 200);
+    const userB = (await (await get('/api/account/session', b)).json()).id;
+    const deleted = await post('/api/account/delete', {}, b);
+    assert.equal(deleted.status, 200);
+    assert.ok(deleted.headers.getSetCookie().some((cookie) => cookie.includes('Max-Age=0')));
+    assert.equal((await get(library, b)).status, 401);
+    assert.equal(database.prepare('SELECT count(*) AS n FROM local_libraries WHERE user_id = ?').get(userB)?.n, 0);
+    assert.equal(database.prepare('SELECT count(*) AS n FROM user WHERE id = ?').get(userB)?.n, 0);
+    assert.equal(database.prepare('SELECT count(*) AS n FROM local_libraries').get()?.n, 1);
   } finally { database.close(); }
 });

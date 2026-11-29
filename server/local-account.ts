@@ -1,5 +1,12 @@
 import { localAuth, localOrigin, localAccountRequest } from './local-auth.ts';
 import { libraryAction, localLibrary } from './local-library.ts';
+import { pushConfig, pushStore, pushSubscription } from './push.ts';
+import { z } from 'zod';
+
+const pushChange = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('subscribe'), subscription: pushSubscription }),
+  z.object({ action: z.literal('unsubscribe'), endpoint: z.string().max(1000) }),
+]);
 
 const headers = { 'Cache-Control': 'no-store' };
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers });
@@ -21,6 +28,32 @@ export async function fetchLocalAccount(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (sessionRequest) return json({ configured: true, id: session?.user.id });
   if (!session) return json({ error: { code: 'sign_in_required' } }, 401);
+
+  if (request.method === 'POST' && url.pathname === '/api/account/delete') {
+    const context = await auth.$context;
+    // Removes the user, its sessions and linked Google account. The library row cascades.
+    await context.internalAdapter.deleteUser(session.user.id);
+    database.prepare('DELETE FROM local_libraries WHERE user_id = ?').run(session.user.id);
+    const expired = Object.values(context.authCookies).map(({ name, attributes }) =>
+      `${name}=; Path=${attributes.path ?? '/'}; Max-Age=0; HttpOnly; SameSite=Lax${attributes.secure ? '; Secure' : ''}`);
+    const response = json({ error: null });
+    for (const cookie of expired) response.headers.append('Set-Cookie', cookie);
+    return response;
+  }
+
+  if (url.pathname === '/api/account/push') {
+    const config = pushConfig();
+    if (request.method === 'GET') return json({ publicKey: config?.publicKey ?? null });
+    if (request.method !== 'POST' || !config) return json({ error: { code: 'unavailable' } }, 404);
+    let change;
+    try { change = pushChange.safeParse(JSON.parse((await request.text()).slice(0, 4000))); }
+    catch { return json({ error: { code: 'invalid_change' } }, 400); }
+    if (!change.success) return json({ error: { code: 'invalid_change' } }, 400);
+    const push = pushStore(database);
+    if (change.data.action === 'subscribe') push.save(session.user.id, change.data.subscription);
+    else push.remove(session.user.id, change.data.endpoint);
+    return json({ error: null });
+  }
 
   const store = localLibrary(database);
   if (request.method === 'GET' && url.pathname === '/api/account/library') return json(store.get(session.user.id));

@@ -12,6 +12,7 @@ create function auth.jwt() returns jsonb language sql stable as $$
 $$;
 grant usage on schema auth to authenticated, anon;
 \ir ../../supabase/migrations/202611290001_accounts.sql
+\ir ../../supabase/migrations/202611290002_delete_account.sql
 
 create function pg_temp.assert(value boolean, message text) returns void language plpgsql as $$
 begin
@@ -102,4 +103,25 @@ update public.saved_spots set alert_style = 'wave' where spot_id = 'anchor-point
 select pg_temp.assert((select count(*) from public.saved_spots) = 0, 'Alert update restored a deleted spot');
 select pg_temp.assert((select count(*) from public.spot_riders) = 0, 'Unsave did not remove the affiliation');
 select pg_temp.assert((select count(*) from public.private_list_spots) = 0, 'Unsave orphaned a private list member');
+-- Account deletion: anonymous and delegated callers are refused, a rider removes only their own data.
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+insert into public.saved_spots (spot_id) values ('tamri');
+insert into public.private_lists (name) values ('Rider two');
+set request.jwt.claims = '{"client_id":"agent-test"}';
+do $$ begin
+  perform public.delete_own_account();
+  raise exception 'Third-party token deleted an account';
+exception when insufficient_privilege then null; end $$;
+reset request.jwt.claims;
+select public.delete_own_account();
+reset role;
+select pg_temp.assert(not exists (select 1 from auth.users where id = '00000000-0000-0000-0000-000000000002'), 'Account was not deleted');
+select pg_temp.assert(not exists (select 1 from public.saved_spots where user_id = '00000000-0000-0000-0000-000000000002'), 'Deleted account kept bookmarks');
+select pg_temp.assert(not exists (select 1 from public.private_lists where user_id = '00000000-0000-0000-0000-000000000002'), 'Deleted account kept lists');
+select pg_temp.assert(exists (select 1 from auth.users where id = '00000000-0000-0000-0000-000000000001'), 'Deletion removed another account');
+set role anon;
+do $$ begin
+  perform public.delete_own_account();
+  raise exception 'Anonymous caller deleted an account';
+exception when insufficient_privilege then null; end $$;
 reset role;

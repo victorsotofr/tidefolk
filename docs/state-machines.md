@@ -33,7 +33,7 @@ This audit covers reachable states of the atlas, forecast and data pipeline, pla
 
 Regression names refer to the [browser suite](../tests/browser/app.spec.ts), [account fixture suite](../tests/browser/account.spec.ts), [launch tests](../tests/launch.test.ts), [forecast and preset tests](../tests/atlas.test.ts), [provider tests](../tests/refresh.test.ts), and [engine tests](../tests/engine.test.ts). The browser tests use isolated provider fixtures, delayed callbacks and requests, and same-origin tabs. The Asia/Kolkata time grids were also verified via the public forecast and marine endpoints.
 
-The current revision passed the type check, 39 unit tests, 91 desktop and mobile atlas tests with one mobile skip, and 10 hosted account browser fixture tests. Each second-pass browser regression was also run with its fix disabled and failed. The built local app also passed a browser check for the Google redirect and HTTP-only flow cookie. The PostgreSQL account and concurrency checks passed. The Docker smoke test exercised a shared Redis quota across two replicas, and the Kubernetes resource schemas validated.
+The current revision passed the type check, 41 unit tests, 91 desktop and mobile atlas tests with one mobile skip, 12 hosted account browser fixture tests, and the PostgreSQL account, deletion and concurrency checks. Each second-pass browser regression was also run with its fix disabled and failed. The built local app also passed a browser check for the Google redirect and HTTP-only flow cookie. The PostgreSQL account and concurrency checks passed. The Docker smoke test exercised a shared Redis quota across two replicas, and the Kubernetes resource schemas validated.
 
 ## Atlas, navigation, and map rendering
 
@@ -141,6 +141,7 @@ The Library has Places, Trips and Account sections. Trips are grouped as drafts,
 | Rider profile hidden | Enable discovery, then opt in from a saved spot | Discoverable or discoverable and affiliated | An individual action publishes each non-personal spot. The row holds the rider ID and spot ID. |
 | Rider affiliated | Turn discovery off concurrently with joining a spot | Hidden with no affiliations | A row lock serializes membership insertion against withdrawal. Re-enabling discovery leaves old affiliations cleared. |
 | OAuth client session | Try first-party tables directly | Denied or empty | Account data requires a first-party session until delegated grants are implemented. |
+| Signed in | Confirm account deletion | Guest | Removes the user, sessions, Google link, library, lists, profile, follows, affiliations and push subscriptions. Removes account-scoped trips and drafts from this browser. Browser-only saves stay. Delegated OAuth tokens and anonymous callers cannot delete. |
 | Signed in | Sign out or switch account | Fresh app and library scope | The previous React state and alert dispatch are discarded. |
 
 The local Google flow uses Better Auth with a loopback callback. Its SQLite store derives the account ID from the signed session and serializes each library mutation under one write transaction. Guest imports preserve existing account bookmarks. The local regression exercises the provider redirect and cookie, cross-origin rejection, two-account list isolation, duplicate list names, and sign-out.
@@ -159,8 +160,10 @@ The SQL regressions exercise two accounts, retrying bookmark and follow writes, 
 | Upcoming | Device permission allows and no matching delivery record | Pending device delivery | Serialize delivery per spot, activity and date where Web Locks are supported. Persist each successful delivery separately and supply a stable native tag. Signed-in delivery keys include the account ID. |
 | Pending delivery | Preferences, latest window, or permission changes | Cancelled or delivered | Revalidate after worker readiness. Start suppressing delivery immediately when a cloud opt-out or unsave begins. Record only after successfully handing off to the browser. |
 | Watching | Disable, unsave, or close app | Off or suspended | The page checks forecasts while open. The worker handles notification clicks and can reopen a saved spot at its linked hour. |
+| Signed in, alert on, permission granted | App open on a local account server with VAPID keys | Device subscribed | One subscription per browser endpoint, owned by the last account to subscribe there. Sign-out and account deletion remove it. |
+| Device subscribed | Server pass every 15 minutes | Push delivered, skipped, or retried | Claim the rider, spot, activity and date before sending, so overlapping passes cannot double-send. Release the claim if no device accepted. Remove subscriptions that return 404 or 410. Stale or demo forecasts never notify. Same notification tag as in-page alerts. |
 
-[alert watcher](../src/spotAlerts.ts), [notification worker](../public/notifications.js), [notification routing](../src/main.tsx).
+[alert watcher](../src/spotAlerts.ts), [push sender](../server/push.ts), [push tests](../tests/push.test.ts), [notification worker](../public/notifications.js), [notification routing](../src/main.tsx).
 
 ## Forecast production, caches, and tour data
 

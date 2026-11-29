@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { addDays, defaults, forecastTimezone, freshness, localDate, localTime, windowsFor } from './engine';
+import { addDays, defaults, freshness } from './engine';
+import { nextAlertWindow, type AlertWindow } from './alertWindow';
+export { nextAlertWindow };
 import { localRecords, stored } from './savedTrips';
-import type { ActiveStyle, ForecastSnapshot, SessionWindow, Spot } from './types';
+import type { ActiveStyle, ForecastSnapshot, Spot } from './types';
 
 const preferencesKey = 'tidefolk-spot-alerts';
 const deliveredKey = 'tidefolk-spot-alert-delivery';
 const preferencePrefix = 'tidefolk-alert-pref:';
 const deliveryPrefix = 'tidefolk-alert-sent:';
 const interval = 15 * 60 * 1000;
-const horizon = 7;
 
 type Preferences = Record<string, ActiveStyle>;
-type AlertWindow = { start: string; date: string; label: string };
 export type AlertStatus = AlertWindow | 'unavailable';
 export type DevicePermission = NotificationPermission | 'unavailable';
 
@@ -24,21 +24,6 @@ export function readPreferences(): Preferences {
 
 function devicePermission(): DevicePermission {
   return globalThis.Notification?.permission ?? 'unavailable';
-}
-
-export function nextAlertWindow(spot: Spot, style: ActiveStyle, data: ForecastSnapshot, now: number): AlertWindow | undefined {
-  const zone = spot.origin === 'personal' && data.timezone ? data.timezone : spot.timezone;
-  const start = localDate(new Date(now).toISOString(), zone);
-  const window = windowsFor(data, { ...spot, timezone: zone }, defaults[style], { start, end: addDays(start, horizon - 1) }, now)
-    .reduce<SessionWindow | undefined>((earliest, candidate) =>
-      !earliest || Date.parse(candidate.start) < Date.parse(earliest.start) ? candidate : earliest, undefined);
-  if (!window) return;
-  const date = localDate(window.start, zone);
-  const day = new Intl.DateTimeFormat('en-GB', {
-    weekday: 'short', day: 'numeric', month: 'short', timeZone: forecastTimezone(window.start, zone),
-  }).format(new Date(window.start));
-  return { start: window.start, date,
-    label: day + ' · ' + localTime(window.start, zone) + '–' + localTime(window.end, zone) + ' local' };
 }
 
 async function sendNotification(spot: Spot, window: AlertWindow, active: () => boolean) {

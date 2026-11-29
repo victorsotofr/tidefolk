@@ -25,7 +25,7 @@ import { followedLists, tourList, type FollowedList } from './followedLists';
 import { defaults } from './engine';
 import { Library } from './Library';
 import { AccountPanel, AppStoreLink, LocalRiders, Sponsor } from './AccountPanel';
-import { useAccountLibrary, useAccountSession, type AccountSession } from './account';
+import { syncDevicePush, useAccountLibrary, useAccountSession, type AccountSession } from './account';
 import { ProfileEditor, profileNames } from './ProfileEditor';
 import {
   hasTripConversation, isTripStyle, readTripConversations, readTrips,
@@ -136,6 +136,13 @@ function App({ account }: { account: AccountSession }) {
   const alerts = useSpotAlerts(bookmarks, activityStyle, accountId
     ? { id: accountId, preferences: cloudPreferences, set: cloud.setAlert } : undefined);
   const cloudBusy = !!accountId && (cloud.busy || !cloud.data);
+  const watchingAny = Object.keys(cloudPreferences).length > 0;
+  useEffect(() => {
+    if (!accountId || !watchingAny || alerts.permission !== 'granted') return;
+    const controller = new AbortController();
+    void syncDevicePush(controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [accountId, watchingAny, alerts.permission]);
   const matchingAlert = bookmarks.some((spot) => alerts.preferences[spot.id] &&
     alerts.statuses[spot.id] && alerts.statuses[spot.id] !== 'unavailable');
   const activityName = profile.activity === 'surf' ? 'Surf' : 'Windsurf';

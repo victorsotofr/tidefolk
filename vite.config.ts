@@ -58,11 +58,24 @@ function api(): Plugin {
   };
 }
 export default defineConfig(({ mode }) => {
-  Object.assign(process.env, loadEnv(mode, process.cwd(), ['MISTRAL_', 'OPEN_METEO_', 'REDIS_', 'GOOGLE_', 'TIDEFOLK_AUTH_', 'BETTER_AUTH_']));
+  Object.assign(process.env, loadEnv(mode, process.cwd(), ['MISTRAL_', 'OPEN_METEO_', 'REDIS_', 'GOOGLE_', 'TIDEFOLK_AUTH_', 'BETTER_AUTH_', 'VAPID_']));
   return {
     base: process.env.BASE_PATH || '/',
     worker: { format: 'es' },
     plugins: [api()],
     server: { port: 5173 },
+    build: {
+      // MapLibre is a single ~1 MB library that the atlas needs on first paint.
+      chunkSizeWarningLimit: 1100,
+      rollupOptions: {
+        output: {
+          // Long-lived vendor chunks stay cached across app releases.
+          manualChunks(id: string) {
+            if (id.includes('node_modules/maplibre-gl')) return 'maplibre';
+            if (id.includes('node_modules/react') || id.includes('node_modules/scheduler')) return 'react';
+          },
+        },
+      },
+    },
   };
 });

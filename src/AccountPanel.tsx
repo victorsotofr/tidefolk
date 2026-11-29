@@ -143,6 +143,19 @@ function PrivateLists({ library, bookmarks, openSpot }: {
   </section>;
 }
 
+function DeleteAccount({ session }: { session: AccountSession }) {
+  const [confirming, setConfirming] = useState(false);
+  if (!confirming) return <button className="text-action account-delete" type="button" disabled={session.busy}
+    onClick={() => setConfirming(true)}>Delete account…</button>;
+  return <div className="account-delete-confirm" role="group" aria-label="Delete account">
+    <p>Delete your account, saved places, private lists and rider profile? This cannot be undone.
+      Spots saved in this browser stay here.</p>
+    <button className="account-action danger" type="button" disabled={session.busy}
+      onClick={() => void session.deleteAccount()}>Delete account</button>
+    <button className="text-action" type="button" onClick={() => setConfirming(false)}>Cancel</button>
+  </div>;
+}
+
 export function AccountPanel({ session, library, bookmarks, browserSpots, importPlaces, openSpot }: {
   session: AccountSession; library: AccountLibrary; bookmarks: Spot[]; browserSpots: number;
   importPlaces: () => void; openSpot: (spot: Spot) => void;
@@ -163,6 +176,7 @@ export function AccountPanel({ session, library, bookmarks, browserSpots, import
         <RiderProfile key={library.data.profile?.handle + ':' + library.data.profile?.discoverable} library={library} />
         <RiderSearch library={library} id={session.id} />
       </> : !library.error && <p role="status">Loading your library…</p>}
+      <DeleteAccount session={session} />
     </> : <>
       <h3>Your Tidefolk account</h3>
       <p>Save spots and private lists to your account, and find other riders.</p>

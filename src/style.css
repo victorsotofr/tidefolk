@@ -2267,6 +2267,11 @@ textarea::placeholder {
 }
 .account-action:disabled { opacity: .5; cursor: default; }
 .account-error { color: #8a3035; margin-block: 4px; font-size: 13px; }
+.account-delete { justify-self: start; margin-top: 14px; color: #8a3035; font-size: 13px; }
+.account-delete-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px;
+  padding: 10px; border-radius: 8px; background: #fbf1f1; }
+.account-delete-confirm p { flex-basis: 100%; margin: 0; font-size: 13px; color: #5a2a2d; }
+.account-action.danger { color: white; background: #8a3035; }
 .private-list-trigger { width: 100%; text-align: left; }
 .private-list-trigger strong { overflow-wrap: anywhere; }
 .private-list-trigger span { flex: none; }

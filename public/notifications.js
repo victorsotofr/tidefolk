@@ -13,3 +13,15 @@ self.addEventListener('notificationclick', (event) => {
     }
   })());
 });
+
+// Closed-app alerts from the Tidefolk server. Same tag as in-page alerts, so one session shows once.
+self.addEventListener('push', (event) => {
+  let message;
+  try { message = event.data?.json(); } catch { return; }
+  if (!message?.title || !message.url) return;
+  const url = new URL(message.url, self.location.origin);
+  if (url.origin !== self.location.origin) return;
+  event.waitUntil(self.registration.showNotification(message.title, {
+    body: message.body, tag: message.tag, data: { url: url.href },
+  }));
+});

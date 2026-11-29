@@ -9,6 +9,9 @@ import forecast from '../api/forecast.ts';
 import tours from '../api/tours.ts';
 import { fetchLocalAccount } from '../server/local-account.ts';
 import { localAuth, localOrigin } from '../server/local-auth.ts';
+import { pushConfig, runPushAlerts } from '../server/push.ts';
+import { snapshot } from '../server/forecast.ts';
+import webPush from 'web-push';
 
 const routes = new Map([
   ['/api/chat', chat],
@@ -32,6 +35,27 @@ if (authOrigin) {
     console.error('Install Node 22.18 or newer, or start with: npx --yes --package=node@22 node --env-file-if-exists=.env.local --experimental-strip-types scripts/serve.mjs');
     process.exit(1);
   }
+}
+// Closed-app alerts for local accounts. Runs only with VAPID keys and Google sign-in configured.
+const push = pushConfig();
+if (authOrigin && push) {
+  webPush.setVapidDetails(push.subject, push.publicKey, push.privateKey);
+  const send = (subscription, message) => webPush.sendNotification(subscription,
+    JSON.stringify({ ...message, url: new URL(message.url, authOrigin).href }), { TTL: 6 * 3600, urgency: 'normal' });
+  let running = false;
+  const pass = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const { database } = await localAuth(authOrigin);
+      const sent = await runPushAlerts(database, send, snapshot);
+      if (sent) console.log('Push alerts sent:', sent);
+    } catch (error) {
+      console.error('Push alert pass failed:', error instanceof Error ? error.message : error);
+    } finally { running = false; }
+  };
+  setTimeout(pass, 60_000).unref();
+  setInterval(pass, 15 * 60_000).unref();
 }
 const trustedHops = Number(process.env.TRUSTED_PROXY_HOPS || 0);
 const port = Number(process.env.PORT || 8080);
