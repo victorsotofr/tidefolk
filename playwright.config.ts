@@ -9,6 +9,8 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   use: {
     channel: process.env.PLAYWRIGHT_CHANNEL,
+    // GPU-less CI machines need Chromium's software WebGL, which is no longer enabled automatically.
+    launchOptions: process.env.CI ? { args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] } : {},
     baseURL: process.env.TEST_BASE_URL || 'http://127.0.0.1:5179',
   },
   webServer: process.env.TEST_BASE_URL
