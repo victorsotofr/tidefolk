@@ -28,7 +28,7 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
-      - run: npm run test:browser -- -g 'account fixture'
+      - run: npm run test:browser -- tests/browser/account.spec.ts
         env:
           VITE_SUPABASE_URL: https://accounts.tidefolk.test
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_test
