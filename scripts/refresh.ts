@@ -1,5 +1,5 @@
 import { mkdir,readFile,rename,writeFile } from 'node:fs/promises';
-import { spots } from '../src/catalogue.ts';
+import { curatedSpots as spots } from '../src/catalogue.ts';
 import { validateBundle } from '../src/adapters.ts';
 import { collectForecasts } from './refresh-core.ts';
 import type { ForecastBundle } from '../src/types.ts';

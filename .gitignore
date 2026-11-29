@@ -3,3 +3,11 @@ dist/
 playwright-report/
 test-results/
 .DS_Store
+.env
+.env.*
+.vercel/
+.tidefolk/
+supabase/.temp/
+supabase/.branches/
+
+!.env.example
