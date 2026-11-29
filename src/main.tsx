@@ -1,93 +1,733 @@
-import React,{ useCallback,useEffect,useMemo,useState } from 'react';
+import { Planner } from './Planner';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowUpRight,ArrowDown,Wind,Waves,Search,SlidersHorizontal,Heart,Compass,X,ChevronRight,CalendarDays,Info,Map as MapIcon,List,LocateFixed,ExternalLink } from 'lucide-react';
-import { spots } from './catalogue.ts';
-import { compatibleStyle,defaults,freshness,leadLabel,localDate,localTime,presetRange,profileValid,tripValue,windowsFor } from './engine.ts';
-import { validateBundle } from './adapters.ts';
-import type { Activity,DateRange,ForecastBundle,ForecastHour,ForecastSnapshot,RidingPreferences,SessionWindow,Spot,Style } from './types.ts';
-import SpotMap from './Map.tsx';
+import {
+  X,
+  Compass,
+  Layers,
+  LibraryBig,
+  ArrowUpRight,
+  SlidersHorizontal,
+  MapPinPlus,
+  UserRound,
+} from 'lucide-react';
+import { AtlasMap, type Target } from './Map';
+import { Search } from './Search';
+import { SpotPanel } from './SpotPanel';
+import { spots, spotPlaces } from './catalogue';
+import {
+  conditions,
+  type Reading,
+  type Stop,
+  type Selection,
+} from './conditions';
+import { MapLists } from './MapLists';
+import { followedLists, tourList, type FollowedList } from './followedLists';
+import { defaults } from './engine';
+import { Library } from './Library';
+import { AccountPanel, AppStoreLink, LocalRiders, Sponsor } from './AccountPanel';
+import { syncDevicePush, useAccountLibrary, useAccountSession, type AccountSession } from './account';
+import { ProfileEditor, profileNames } from './ProfileEditor';
+import {
+  hasTripConversation, isTripStyle, readTripConversations, readTrips,
+  stored, localRecords, tripStoragePrefix, persistTrip, persistConversation, tripTitle, type SavedTrip, type TripSession,
+} from './savedTrips';
+import { nearbyBreaks } from './nearby';
+import { personalSpot, personalSpotId } from './personalSpots';
+import { readPreferences, useSpotAlerts } from './spotAlerts';
+import { useTour } from './TourBoard';
+import { featuredEvent } from './tours';
+import type { ActiveStyle, Activity, Spot, ForecastSnapshot, Style } from './types';
+import { clearLegacyStarter, consumeLaunchIntent } from './launch';
 import './style.css';
-import 'leaflet/dist/leaflet.css';
-const base=import.meta.env.BASE_URL;
-const number=(v:number|null,d=1)=>v===null?'—':v.toFixed(d);
-function readSaved<T>(key:string,fallback:T):T {try{return JSON.parse(localStorage.getItem(key)||'null')??fallback;}catch{return fallback;}}
-function save(key:string,value:unknown) {try{localStorage.setItem(key,JSON.stringify(value));}catch{/* Private browsing/storage full: app remains usable. */}}
-function initialProfile() {const p=readSaved<RidingPreferences>('tidefolk-profile',defaults.mellow);return profileValid(p)?p:defaults.mellow;}
-function prettyDate(date:string) {return new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(`${date}T12:00Z`));}
-function windowLabel(w:SessionWindow,spot:Spot) {return `${prettyDate(localDate(w.start,spot.timezone))} · ${localTime(w.start,spot.timezone)}–${localTime(w.end,spot.timezone)}`;}
-function Arrow({direction}:{direction:number|null}) {return direction===null?<span>—</span>:<span className="direction"><ArrowDown size={14} style={{transform:`rotate(${direction}deg)`}}/>{Math.round(direction)}°</span>;}
-interface Result {spot:Spot;snapshot?:ForecastSnapshot;windows:SessionWindow[];value:number}
-function App() {
-  const [profile,setProfile]=useState(initialProfile),[query,setQuery]=useState(''),[country,setCountry]=useState('all'),[preset,setPreset]=useState('week');
-  const today=localDate(new Date().toISOString(),Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const [range,setRange]=useState<DateRange>(()=>presetRange('week',today));
-  const [bundle,setBundle]=useState<ForecastBundle|null>(null),[status,setStatus]=useState<'loading'|'live'|'error'|'demo'>('loading'),[error,setError]=useState(''),[loading,setLoading]=useState(false);
-  const [selected,setSelected]=useState<string|null>(null),[view,setView]=useState<'list'|'map'>('list'),[advanced,setAdvanced]=useState(false),[about,setAbout]=useState(false);
-  const [favourites,setFavourites]=useState<string[]>(()=>{const v=readSaved<unknown>('tidefolk-favourites',[]);return Array.isArray(v)?v.filter((x):x is string=>typeof x==='string'&&spots.some(s=>s.id===x)):[];});
-  const [savedOnly,setSavedOnly]=useState(false),[location,setLocation]=useState<[number,number]|null>(null),[locationError,setLocationError]=useState('');
-  const [now,setNow]=useState(Date.now());
-  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),60000);return()=>clearInterval(timer);},[]);
-  const load=useCallback(async(demo=false)=>{
-    setLoading(true);setError('');
-    try {const res=await fetch(`${base}data/${demo?'demo':'forecasts'}.json`,{cache:'no-cache'});if(!res.ok)throw new Error('Shared forecast snapshot is unavailable.');const b=validateBundle(await res.json());if(!demo&&b.snapshots.some(s=>s.kind!=='live'))throw new Error('Live file contains demonstration data.');setBundle(b);setStatus(demo?'demo':'live');}
-    catch(e){setStatus('error');setBundle(null);setError(e instanceof Error?e.message:'Could not load forecasts.');}
-    finally{setLoading(false);}
-  },[]);
-  useEffect(()=>{void load();},[load]);
-  useEffect(()=>save('tidefolk-profile',profile),[profile]);
-  useEffect(()=>save('tidefolk-favourites',favourites),[favourites]);
-  const changeActivity=(activity:Activity)=>setProfile({...defaults[compatibleStyle(activity)]});
-  const changeStyle=(style:Style)=>setProfile({...defaults[style]});
-  const choosePreset=(key:string)=>{setPreset(key);if(key!=='custom')setRange(presetRange(key,today));};
-  const chooseSpot=useCallback((id:string)=>setSelected(id),[]);
-  const toggleFavourite=(id:string)=>setFavourites(prev=>prev.includes(id)?prev.filter(x=>x!==id):[...prev,id]);
-  const filtered=useMemo(()=>spots.filter(s=>s.activities.includes(profile.activity)&&(country==='all'||s.country===country)&&(!savedOnly||favourites.includes(s.id))&&`${s.name} ${s.region} ${s.country}`.toLowerCase().includes(query.toLowerCase())&&(!location||distance(location,[s.lat,s.lon])<300)),[profile.activity,country,savedOnly,favourites,query,location]);
-  const results=useMemo<Result[]>(()=>filtered.map(spot=>{const snapshot=bundle?.snapshots.find(s=>s.spotId===spot.id);const windows=snapshot&&range.start<=range.end?windowsFor(snapshot,spot,profile,range,now):[];return {spot,snapshot,windows,value:tripValue(windows)};}).sort((a,b)=>b.value-a.value||a.spot.name.localeCompare(b.spot.name)),[filtered,bundle,profile,range,now]);
-  const selectedSpot=spots.find(s=>s.id===selected),selectedSnapshot=bundle?.snapshots.find(s=>s.spotId===selected);
-  const selectedWindows=selectedSpot&&selectedSnapshot?windowsFor(selectedSnapshot,selectedSpot,profile,range,now):[];
-  const windowCount=results.reduce((sum,r)=>sum+r.windows.length,0);
-  const locate=()=>{setLocationError('');if(!navigator.geolocation){setLocationError('Location is not supported. Search an area instead.');return;}navigator.geolocation.getCurrentPosition(p=>setLocation([p.coords.latitude,p.coords.longitude]),()=>setLocationError('Location unavailable. Search an area instead.'),{timeout:10000});};
-  useEffect(()=>{if(!selected&&!about)return;const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape'){setSelected(null);setAbout(false);}};document.addEventListener('keydown',onKey);return()=>document.removeEventListener('keydown',onKey);},[selected,about]);
-  return <>
-    <a className="skip" href="#discover">Skip to forecasts</a>
-    <header className="nav page-width"><a className="brand" href={base} aria-label="Tidefolk home"><Waves size={29} strokeWidth={1.8}/>tidefolk<span className="brand-dot">.</span></a><nav aria-label="Main"><a href="#discover" className="nav-active">Discover</a><button onClick={()=>{setSavedOnly(!savedOnly);document.getElementById('discover')?.scrollIntoView();}}><Heart size={16}/>Saved{favourites.length>0&&<span className="count">{favourites.length}</span>}</button><button onClick={()=>setAbout(true)}>How it works <ArrowUpRight size={15}/></button></nav><span className="free-tag"><span/>Free & open</span></header>
-    <main>
-      <section className="hero page-width"><div className="hero-copy"><div className="eyebrow"><span className="tiny-wave">≈</span> LESS GUESSWORK. MORE WATER TIME.</div><h1>Find your<br/>next <em>window.</em></h1><p>Good waves. The right wind. A place to be.<br/>Find surf and windsurf conditions that fit your day.</p><a className="hero-link" href="#discover">Explore the forecast <ArrowUpRight size={18}/></a></div><div className="hero-art" aria-hidden="true"><div className="sun"/><div className="coast coast-back"/><div className="coast coast-front"/><svg className="sea-lines" viewBox="0 0 700 400" preserveAspectRatio="none"><path d="M-50 180 Q160 60 390 190 T800 180 M-50 215 Q170 95 410 225 T800 215 M-50 250 Q180 130 430 260 T800 250 M-50 285 Q190 165 450 295 T800 285"/></svg><div className="art-coordinate">43°29′ N &nbsp; 1°33′ W<br/><span>Somewhere worth slowing down.</span></div><span className="art-compass">N <Compass size={38} strokeWidth={1}/></span></div></section>
-      <section id="discover" className="discover page-width">
-        <div className="section-heading"><div><div className="eyebrow">YOUR NEXT SESSION STARTS HERE</div><h2>Follow the conditions.</h2></div><div className="activity-switch" aria-label="Activity"><button aria-pressed={profile.activity==='surf'} onClick={()=>changeActivity('surf')}><Waves size={18}/>Surf</button><button aria-pressed={profile.activity==='windsurf'} onClick={()=>changeActivity('windsurf')}><Wind size={18}/>Windsurf</button></div></div>
-        <div className="filters"><label className="search"><Search size={18}/><span className="sr-only">Search spots or regions</span><input placeholder="Search a spot or region" value={query} onChange={e=>setQuery(e.target.value)}/></label><label><span className="sr-only">Country</span><select value={country} onChange={e=>setCountry(e.target.value)}><option value="all">All regions</option>{['France','Portugal','Indonesia'].map(c=><option key={c}>{c}</option>)}</select></label><label className="date-select"><CalendarDays size={17}/><span className="sr-only">Dates</span><select value={preset} onChange={e=>choosePreset(e.target.value)}><option value="today">Today</option><option value="weekend">This weekend</option><option value="week">Next 7 days</option><option value="next-week">Next week</option><option value="custom">Choose dates</option></select></label><button className={`filter-button ${advanced?'chosen':''}`} aria-expanded={advanced} onClick={()=>setAdvanced(!advanced)}><SlidersHorizontal size={17}/>Preferences</button></div>
-        <div className="subfilters"><div className="style-chips" aria-label="Riding style">{(profile.activity==='surf'?['mellow','powerful']:['freeride','wave']).map(s=><button key={s} aria-pressed={profile.style===s} onClick={()=>changeStyle(s as Style)}>{s==='mellow'?'Mellow waves':s==='powerful'?'More power':s==='freeride'?'Freeride':'Wave sailing'}</button>)}</div><button className="text-button" onClick={()=>location?setLocation(null):locate()}><LocateFixed size={14}/>{location?'Clear nearby filter':'Near me'}</button><span className="pilot-tag">6 pilot spots · not worldwide coverage</span></div>
-        {location&&<p className="muted">Showing curated spots within 300 km. Your location stays in this browser session.</p>}{locationError&&<p role="status">{locationError}</p>}
-        {preset==='custom'&&<div className="custom-dates"><label>From <input type="date" value={range.start} onChange={e=>setRange({...range,start:e.target.value||today})}/></label><label>To <input type="date" min={range.start} value={range.end} onChange={e=>setRange({...range,end:e.target.value||today})}/></label>{range.start>range.end&&<p role="alert">End date must be after start date.</p>}</div>}
-        {advanced&&<div className="preferences"><div><strong>Make it your kind of session.</strong><p>Optional preferences. Generic presets—not safety or ability assessments.</p></div>{profile.activity==='surf'||profile.style==='wave'?<><Numeric label="Wave min (m, forecast)" value={profile.waveMin} min={0} max={profile.waveMax} step={0.1} change={v=>setProfile({...profile,waveMin:v})}/><Numeric label="Wave max (m, forecast)" value={profile.waveMax} min={profile.waveMin} max={10} step={0.1} change={v=>setProfile({...profile,waveMax:v})}/><Numeric label="Min swell period (s)" value={profile.minPeriod} min={0} max={25} change={v=>setProfile({...profile,minPeriod:v})}/></>:null}<Numeric label="Wind min (kn)" value={profile.windMin} min={0} max={profile.windMax} change={v=>setProfile({...profile,windMin:v})}/><Numeric label="Wind max (kn)" value={profile.windMax} min={profile.windMin} max={60} change={v=>setProfile({...profile,windMax:v})}/><button className="text-button" onClick={()=>setProfile({...defaults[profile.style]})}>Reset preset</button></div>}
-        {status==='demo'&&<div className="notice demo-notice" role="status"><Info size={18}/><div><strong>Design preview · synthetic data</strong><span>These are invented conditions, not forecasts. Do not use them to plan a session.</span></div><button onClick={()=>void load()} disabled={loading}>Try live data</button></div>}
-        {status==='error'&&<div className="notice" role="alert"><Info size={18}/><div><strong>Live forecasts aren’t available yet.</strong><span>{error} You can still browse the catalogue or open a labelled design preview.</span></div><button onClick={()=>void load()} disabled={loading}>Retry</button><button onClick={()=>void load(true)} disabled={loading}>View demo</button></div>}
-        {bundle?.failures.length? <div className="notice"><Info size={18}/><span>Some refreshes failed. Retained forecasts keep their original timestamps; missing spots aren’t ranked.</span></div>:null}
-        <div className="results-toolbar"><p>{loading?'Loading shared snapshots…':<><strong>{results.length} spots</strong><span> · {windowCount} matching windows</span></>} {savedOnly&&<button className="text-button" onClick={()=>setSavedOnly(false)}>Clear saved filter <X size={12}/></button>}</p><div className="view-switch"><button aria-label="List view" aria-pressed={view==='list'} onClick={()=>setView('list')}><List size={17}/></button><button aria-label="Map view" aria-pressed={view==='map'} onClick={()=>setView('map')}><MapIcon size={17}/></button></div></div>
-        <div className={`results-layout ${view==='map'?'map-view':''}`}><div className="cards">{results.map(r=><SpotCard key={r.spot.id} result={r} saved={favourites.includes(r.spot.id)} onSave={()=>toggleFavourite(r.spot.id)} onOpen={()=>setSelected(r.spot.id)} range={range} now={now}/>)}</div><aside className="map-panel"><SpotMap spots={filtered} selected={selected} onSelect={chooseSpot}/><div className="map-caption"><Compass size={18}/><span>A shortlist, not a crystal ball.<br/><small>Explore the spots. Check the details. Decide on site.</small></span></div></aside></div>
-        {!results.length&&<div className="empty"><Waves size={30}/><h3>No spots in this shortlist.</h3><p>Try another region or activity. We only show curated pilot locations.</p><button onClick={()=>{setCountry('all');setQuery('');setSavedOnly(false);setLocation(null);}}>Clear filters</button></div>}
-        <div className="transparency"><Info size={18}/><p><strong>Forecasts, not promises.</strong> Offshore model values don’t know your sandbar. Local rules are provisional; tide, currents and breaking-wave shape are not scored. A preference match is never a safety clearance.</p><button className="text-button" onClick={()=>setAbout(true)}>Our approach <ArrowUpRight size={16}/></button></div>
-      </section>
-    </main>
-    <footer className="page-width"><a className="brand" href={base}><Waves size={23}/>tidefolk.</a><p>Less scrolling. More salt water.</p><div><a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather by Open-Meteo</a><span>CC BY 4.0 · MIT app</span><button className="text-button" onClick={()=>setAbout(true)}>Sources & limitations</button></div></footer>
-    {selectedSpot&&<Dialog title={selectedSpot.name} close={()=>setSelected(null)}><SpotDetail spot={selectedSpot} snapshot={selectedSnapshot} windows={selectedWindows} range={range} now={now}/></Dialog>}
-    {about&&<Dialog title="A little less guesswork." close={()=>setAbout(false)}><div className="about-copy"><p>Tidefolk is a free, public-first pilot for finding surf and windsurf windows. No account, paid AI, or questionnaire required.</p><h3>Transparent, not omniscient.</h3><p>We check wind, gusts, total model wave height, swell period and direction against your selected profile and provisional coastal exposure. At least two consecutive daylight forecast hours are required. Trip ordering uses the sum of matching hours weighted by preference score—not one spectacular hour.</p><p>Scores express rule-based preference match, not probabilities, ability assessments, or safety. Windsurf presets exclude offshore wind relative to our reference orientation and large gust spreads; local hazards can still exist.</p><h3>What’s missing?</h3><p>No tide scoring, exact breaking-wave estimates, buoy validation, crowds, travel-time calculation, sail-size recommendations or calibrated confidence. Every pilot spot’s exposure and coordinates still need local validation.</p><h3>Planning further ahead</h3><p>Available coverage varies by variable and model. Beyond it, daily forecasts are unavailable. No seasonal claims or extended forecasts are invented. “Near-term”, “planning”, and “long-range” labels describe lead time, not measured forecast skill.</p><h3>Your data</h3><p>Preferences and saved spots live on this device. Location is optional and stays in memory. There are no analytics or accounts. Map tiles contact OpenStreetMap; your browser loads shared forecast files rather than contacting forecast APIs.</p><button onClick={()=>{try{localStorage.removeItem('tidefolk-profile');localStorage.removeItem('tidefolk-favourites');}catch{/* Storage may be disabled. */}setProfile(defaults.mellow);setFavourites([]);setLocation(null);}}>Reset saved preferences & spots</button><h3>Sources & licences</h3><p><a href="https://open-meteo.com/">Open-Meteo</a> · <a href="https://open-meteo.com/en/terms">service terms</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0 data</a> · <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. The application is MIT-licensed. Demo conditions are synthetic and always labelled.</p></div></Dialog>}
-  </>;
+const EMPTY_SESSION: TripSession = { route: [], messages: [], draft: '' };
+const launch = consumeLaunchIntent(location.href);
+if (launch.cleaned) history.replaceState(history.state, '', launch.cleaned);
+try { clearLegacyStarter(localStorage); } catch {}
+// The OAuth return opens Account once. A remount for another account keeps the panel the rider was using.
+let openAccountOnLaunch = launch.intent.account;
+type Index = '' | 'Breaks' | 'Library' | 'Lists' | 'List spots';
+type MapPlace = { lat: number; lon: number; name: string; timezone?: string };
+type PinEditor = { phase: 'idle' } | { phase: 'placing'; activity: Activity } |
+  { phase: 'naming'; activity: Activity; pin: MapPlace };
+const personalKey = 'tidefolk-personal-spots';
+const bookmarkPrefix = 'tidefolk-bookmark:';
+const personalPrefix = 'tidefolk-personal-spot:';
+type PersonalEntry = { id: string; name: string; timezone?: string };
+function readPersonal(): PersonalEntry[] {
+  const valid = (entry: unknown): entry is PersonalEntry => {
+    const spot = entry as PersonalEntry | null;
+    return !!spot && typeof spot.id === 'string' && typeof spot.name === 'string' && !!personalSpot(spot.id, spot.name);
+  };
+  const legacy = stored<unknown>(personalKey, []);
+  const merged = new Map((Array.isArray(legacy) ? legacy.filter(valid) : []).map((entry) => [entry.id, entry]));
+  for (const [id, entry] of localRecords(personalPrefix)) if (valid(entry) && entry.id === id) merged.set(id, entry);
+  return [...merged.values()];
 }
-function Numeric({label,value,min,max,step=1,change}:{label:string;value:number;min:number;max:number;step?:number;change:(v:number)=>void}) {return <label>{label}<input type="number" value={value} min={min} max={max} step={step} onChange={e=>{if(e.target.value==='')return;const v=Number(e.target.value);if(Number.isFinite(v))change(Math.min(max,Math.max(min,v)));}}/></label>;}
-function distance(a:[number,number],b:[number,number]) {const rad=(x:number)=>x*Math.PI/180;const dlat=rad(b[0]-a[0]),dlon=rad(b[1]-a[1]);const h=Math.sin(dlat/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dlon/2)**2;return 6371*2*Math.asin(Math.sqrt(h));}
-function SpotCard({result:r,saved,onSave,onOpen,range,now}:{result:Result;saved:boolean;onSave:()=>void;onOpen:()=>void;range:DateRange;now:number}) {
-  const w=r.windows[0],h=w?.hours[Math.floor(w.hours.length/2)];
-  const coverage=r.snapshot?.coverage.waveHeight; const beyond=coverage&&range.start>localDate(coverage.end,r.spot.timezone)&&r.spot.activities.includes('surf');
-  return <article className="spot-card"><div className={`spot-art ${r.spot.palette}`} aria-hidden="true"><svg viewBox="0 0 400 140" preserveAspectRatio="none"><path className="land" d="M-10 0H420V30Q300 10 230 75T-10 150Z"/><path d="M-10 110Q100 120 180 80T420 35 M-10 122Q110 132 190 92T420 47 M-10 134Q120 144 200 104T420 59"/></svg></div><button className={`save-button ${saved?'saved':''}`} aria-label={`${saved?'Unsave':'Save'} ${r.spot.name}`} aria-pressed={saved} onClick={onSave}><Heart size={17} fill={saved?'currentColor':'none'}/></button><div className="card-body"><div className="card-location"><span>{r.spot.region.toUpperCase()} · {r.spot.country.toUpperCase()}</span><span className={`match ${w?'good':'unknown'}`}>{r.snapshot?.kind==='demo'?'DEMO':w?'PROFILE MATCH':'EXPLORE'}</span></div><button className="card-title" onClick={onOpen}><h3>{r.spot.name}</h3><ArrowUpRight size={20}/></button><p className="break-type">{r.spot.breakType} <span>·</span> Provisional local rules</p>{h?<div className="metrics"><div><Waves size={16}/><strong>{number(h.waveHeight)}<small> m</small></strong><span>Total wave</span></div><div><Wind size={16}/><strong>{number(h.wind,0)}<small> kn</small></strong><span>Wind · {number(h.gust,0)} gust</span></div><div><Compass size={16}/><strong>{number(h.swellPeriod,0)}<small> s</small></strong><span>Swell period</span></div></div>:<div className="card-unavailable"><Info size={16}/><span>{!r.snapshot?'Forecast unavailable':beyond?'Daily forecast unavailable for these dates':!r.snapshot.hours.some(h=>Date.parse(h.time)>=now)?'Forecast expired — refresh needed':'No matching two-hour window in these dates'}</span></div>}<div className="window-strip"><CalendarDays size={14}/><span>{w?windowLabel(w,r.spot):'Open spot details for coverage & caveats'}</span></div>{w&&<p className="card-reason">{w.reasons.at(-1)}.</p>}<div className="card-bottom"><span>{r.snapshot?freshness(r.snapshot,now)==='demo'?'Synthetic data':freshness(r.snapshot,now)==='stale'?'Stale data · check timestamp':leadLabel(w?.start||r.snapshot.hours[0]?.time||r.snapshot.fetchedAt,now):'No snapshot'}</span><button onClick={onOpen}>Details <ChevronRight size={14}/></button></div></div></article>;
+function readBookmarks(personal: PersonalEntry[]) {
+  const ids = stored<unknown>('tidefolk-favourites', []);
+  const bookmarks = new Set<string>(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []);
+  for (const [id, selected] of localRecords(bookmarkPrefix)) {
+    if (selected === true) bookmarks.add(id);
+    if (selected === false) bookmarks.delete(id);
+  }
+  return [...bookmarks].filter((id) => spots.some((spot) => spot.id === id) || personal.some((spot) => spot.id === id));
 }
-function Dialog({title,close,children}:{title:string;close:()=>void;children:React.ReactNode}) {
-  const ref=React.useRef<HTMLDialogElement>(null);
-  useEffect(()=>{const previous=document.activeElement as HTMLElement|null;ref.current?.showModal();return()=>{ref.current?.close();previous?.focus();};},[]);
-  return <dialog ref={ref} className="detail-dialog" aria-label={title} onCancel={close} onClick={e=>{if(e.target===e.currentTarget)close();}}><div className="dialog-header"><h2>{title}</h2><button onClick={close} aria-label="Close details" autoFocus><X size={22}/></button></div>{children}</dialog>;
+function savedActivity(): ActiveStyle {
+  const value = stored<{ style?: Style }>('tidefolk-profile', {});
+  return value.style === 'freeride' || value.style === 'wave' ? value.style : 'surf';
 }
-function SpotDetail({spot,snapshot,windows,range,now}:{spot:Spot;snapshot?:ForecastSnapshot;windows:SessionWindow[];range:DateRange;now:number}) {
-  const hours=snapshot?.hours.filter(h=>localDate(h.time,spot.timezone)>=range.start&&localDate(h.time,spot.timezone)<=range.end&&Date.parse(h.time)>=now)||[];
-  return <div className="detail-body"><p className="eyebrow">{spot.region} · {spot.country} · {spot.breakType}</p><div className="notice"><Info size={18}/><p>{spot.note}</p></div>{snapshot?<><p className="muted">{snapshot.kind==='demo'?'SYNTHETIC DATA · NOT A FORECAST':'Fetched'} {new Date(snapshot.fetchedAt).toLocaleString()} · {freshness(snapshot,now)}<br/>All session times: {spot.timezone}. Directions are where wind/swell come from.</p><h3>Matching windows</h3>{windows.length?<div className="window-list">{windows.slice(0,8).map(w=><div key={w.start}><strong>{windowLabel(w,spot)}</strong><span className="score">{w.score}/100 preference match</span><ul>{w.reasons.map(reason=><li key={reason}>{reason}</li>)}</ul><p className="muted">{w.warnings.join(' · ')} · {leadLabel(w.start,now)}</p></div>)}</div>:<p>No matching two-hour window. Missing data, darkness, or profile limits can exclude hours. That does not mean the spot is always unsuitable.</p>}<h3>Hourly forecast</h3><p className="muted">Total wave ≠ swell component ≠ breaking-wave face. “—” means unavailable. Tide is not scored.</p><div className="table-scroll"><table><caption className="sr-only">Hourly conditions in {spot.timezone}</caption><thead><tr><th>Local time</th><th>Wind / gust (kn)</th><th>Wind from</th><th>Total wave (m)</th><th>Swell (m / s)</th><th>Swell from</th><th>Secondary (m / s)</th></tr></thead><tbody>{hours.filter((_,i)=>i%3===0).map(h=><tr key={h.time} className={!h.daylight?'night':''}><th>{localDate(h.time,spot.timezone).slice(5)} {localTime(h.time,spot.timezone)}{h.daylight===false?' · night':''}</th><td>{number(h.wind,0)} / {number(h.gust,0)}</td><td><Arrow direction={h.windDirection}/></td><td>{number(h.waveHeight)}</td><td>{number(h.swellHeight)} / {number(h.swellPeriod,0)}</td><td><Arrow direction={h.swellDirection}/></td><td>{number(h.secondaryHeight)} / {number(h.secondaryPeriod,0)} <Arrow direction={h.secondaryDirection}/></td></tr>)}</tbody></table></div>{!hours.length&&<p>Daily forecast unavailable for these dates. No extended daily forecasts or seasonal patterns are invented.</p>}<h3>Actual coverage</h3><ul className="coverage">{Object.entries(snapshot.coverage).map(([key,value])=><li key={key}><strong>{key}</strong> {value?`${localDate(value.start,spot.timezone)} → ${localDate(value.end,spot.timezone)}`:'Unavailable'}</li>)}</ul><p>{snapshot.source.attribution}</p></>:<p>No forecast snapshot available. Please try live data again later.</p>}<p className="muted">Reference shore facing: {spot.facing}° · swell receiving sector: {spot.swellWindow.join('–')}° · provisional, not surveyed.</p><a href={spot.source} target="_blank" rel="noreferrer" className="text-button">Location reference <ExternalLink size={14}/></a></div>;
+type LibrarySection = 'Places' | 'Trips' | 'Account';
+// Close enough that neighbours read as context on desktop. Phones keep a wider view above the bottom sheet.
+const spotZoom = () => innerWidth > 740 ? 13 : 12;
+function App({ account }: { account: AccountSession }) {
+  const accountId = account.id;
+  const cloud = useAccountLibrary(accountId);
+  const [region, setRegion] = useState(''),
+    [breakIds, setBreakIds] = useState<string[]>([]),
+    [selected, select] = useState<Spot>(),
+    [spotList, setSpotList] = useState<FollowedList>(),
+    [listOrigin, setListOrigin] = useState<{ lat: number; lon: number }>(),
+    [scope, setScope] = useState(''),
+    [target, fly] = useState<Target | null>(null),
+    [tab, setTab] = useState<Index>(() => openAccountOnLaunch ? 'Library' : ''),
+    [librarySection, setLibrarySection] = useState<LibrarySection>(() => {
+      if (openAccountOnLaunch) return 'Account';
+      const section = stored<string>('tidefolk-library-section', 'Places');
+      return section === 'Trips' || section === 'Account' ? section : 'Places';
+    }),
+    [editingProfile, editProfile] = useState(false),
+    [planning, setPlanning] = useState(false),
+    [mapLayer, setMapLayer] = useState<string | null>(() => {
+      const value = stored<string | null>('tidefolk-map-mode', null);
+      if (value === 'tour') return tourList.id;
+      return value === 'saved' || value === 'explore' || followedLists.some((list) => list.id === value) ? value : null;
+    }),
+    [trips, setTrips] = useState(() => readTrips(accountId)),
+    [personalEntries, setPersonal] = useState(readPersonal),
+    [localSaved, save] = useState(() => readBookmarks(personalEntries)),
+    [activityStyle, setActivityStyle] = useState(savedActivity),
+    [when, setWhen] = useState<Selection>('now'),
+    [hour, setHour] = useState<string>(),
+    [area, setArea] = useState<MapPlace>(),
+    [pinEditor, setPinEditor] = useState<PinEditor>({ phase: 'idle' }),
+    [listLimit, setListLimit] = useState(60),
+    [explored, explore] = useState(''),
+    [readings, load] = useState<Record<string, Reading>>({}),
+    [data, detail] = useState<ForecastSnapshot>(),
+    [sessions, setSessions] = useState(() => readTripConversations(accountId));
+  const persistedSessions = useRef(sessions);
+  // Keep Account open when signing in or out remounts the app under a different account.
+  useEffect(() => { openAccountOnLaunch = tab === 'Library' && librarySection === 'Account'; }, [tab, librarySection]);
+  const currentPinEditor = useRef(pinEditor);
+  currentPinEditor.current = pinEditor;
+  const placingPin = pinEditor.phase === 'placing';
+  const newPin = pinEditor.phase === 'naming' ? pinEditor.pin : undefined;
+  const session = sessions[scope] ?? EMPTY_SESSION;
+  const route = selected || planning ? session.route : EMPTY_SESSION.route;
+  const profile = defaults[activityStyle];
+  const saved = useMemo(() => accountId ? cloud.data?.places.map(({ spot_id }) => spot_id) ?? [] : localSaved,
+    [accountId, cloud.data, localSaved]);
+  const browserPersonal = useMemo(() => personalEntries.map(({ id, name, timezone }) => personalSpot(id, name, timezone)!), [personalEntries]);
+  const personal = useMemo(() => accountId ? cloud.data?.places.flatMap((row) => {
+    const spot = row.personal_name && personalSpot(row.spot_id, row.personal_name, row.personal_timezone ?? undefined);
+    return spot ? [spot] : [];
+  }) ?? [] : browserPersonal, [accountId, cloud.data, browserPersonal]);
+  const bookmarks = useMemo(() => [...spots, ...personal].filter((spot) => saved.includes(spot.id)), [personal, saved]);
+  const cloudPreferences = useMemo(() => Object.fromEntries((cloud.data?.places ?? []).flatMap(({ spot_id, alert_style }) =>
+    alert_style ? [[spot_id, alert_style] as const] : [])), [cloud.data]);
+  const alerts = useSpotAlerts(bookmarks, activityStyle, accountId
+    ? { id: accountId, preferences: cloudPreferences, set: cloud.setAlert } : undefined);
+  const cloudBusy = !!accountId && (cloud.busy || !cloud.data);
+  // The assistant is for signed-in riders whenever sign-in exists.
+  const signInToChat = account.configured && !accountId ? () => void account.signIn() : undefined;
+  function openAccount() {
+    setPinEditor({ phase: 'idle' });
+    setLibrarySection('Account');
+    setTab('Library');
+    editProfile(false);
+  }
+  const watchingAny = Object.keys(cloudPreferences).length > 0;
+  useEffect(() => {
+    if (!accountId || !watchingAny || alerts.permission !== 'granted') return;
+    const controller = new AbortController();
+    void syncDevicePush(controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [accountId, watchingAny, alerts.permission]);
+  const matchingAlert = bookmarks.some((spot) => alerts.preferences[spot.id] &&
+    alerts.statuses[spot.id] && alerts.statuses[spot.id] !== 'unavailable');
+  const activityName = profile.activity === 'surf' ? 'Surf' : 'Windsurf';
+  const activitySpots = spots.filter((s) => !s.facility && s.activities.includes(profile.activity));
+  const activeLayer = mapLayer ?? 'explore';
+  const exploring = activeLayer === 'explore';
+  const mapList = followedLists.find((list) => list.id === activeLayer);
+  const season = useTour(mapList?.tour);
+  const competition = season ? featuredEvent(season.events) : undefined;
+  const savedList: FollowedList = { id: 'saved', name: 'Saved', byline: accountId ? 'Your places' : 'Saved in this browser', spotIds: saved };
+  const activeList = activeLayer === 'saved' ? savedList : mapList;
+  const listsOpen = tab === 'Lists' || tab === 'List spots';
+  const savedTrip = trips.find((t) => t.id === session.tripId);
+  const exploreHeading = useRef<HTMLHeadingElement>(null);
+  const tripSaved = !!savedTrip && JSON.stringify(savedTrip.stops) === JSON.stringify(route);
+  const drafts = Object.entries(sessions)
+    .filter(([key, value]) => hasTripConversation(key, value) &&
+      JSON.stringify(trips.find((trip) => trip.id === value.tripId)?.stops) !== JSON.stringify(value.route))
+    .map(([key, value]) => ({
+      id: key, stops: value.route, style: value.style,
+      title: value.route.length ? tripTitle(value.route) : 'Trip conversation',
+    }));
+  function patchSession(change: Partial<TripSession>, key = scope) {
+    setSessions((all) => {
+      const { [key]: previous = EMPTY_SESSION, ...rest } = all;
+      return { [key]: { ...previous, ...change }, ...rest };
+    });
+  }
+  function saveTrip() {
+    if (!route.length) return;
+    const trip: SavedTrip = {
+      id: savedTrip?.id ?? crypto.randomUUID(),
+      title: tripTitle(route),
+      stops: route,
+      style: session.style ?? activityStyle,
+      savedAt: new Date().toISOString(),
+    };
+    persistTrip(trip, accountId);
+    setTrips((all) => [trip, ...all.filter((other) => other.id !== trip.id)]);
+    patchSession({ tripId: trip.id });
+  }
+  function openRegion(r: string, ids: string[] = []) {
+    setPinEditor({ phase: 'idle' });
+    const s = spots.find((s) => s.region === r)!;
+    const multipleRegions = spots.some((spot) => ids.includes(spot.id) && spot.region !== r);
+    setRegion(multipleRegions ? s.country : r);
+    setBreakIds(ids);
+    setArea(undefined);
+    setListLimit(60);
+    explore(r);
+    select(undefined);
+    editProfile(false);
+    setPlanning(false);
+    setTab('Breaks');
+    fly({ lon: s.lon, lat: s.lat, zoom: 9 });
+  }
+  function showSpot(s: Spot) {
+    setPinEditor({ phase: 'idle' });
+    setRegion(s.region);
+    explore(s.region);
+    select(s);
+    setArea(undefined);
+    if (selected?.id !== s.id) setHour(undefined);
+    setTab('');
+    editProfile(false);
+  }
+  function openSpot(s: Spot, fromList?: FollowedList) {
+    setSpotList(fromList);
+    const useCurrent = selected?.id === s.id || route.some((stop) => stop.id === s.id);
+    setScope(useCurrent ? scope : 'spot:' + s.id);
+    setPlanning(false);
+    showSpot(s);
+    fly({ lon: s.lon, lat: s.lat, zoom: spotZoom() });
+  }
+  function openMention(id: string, time?: string) {
+    const spot = spots.find((entry) => entry.id === id);
+    if (!spot) return;
+    setSpotList(undefined);
+    setPlanning(false);
+    showSpot(spot);
+    if (time) setHour(time);
+    fly({ lon: spot.lon, lat: spot.lat, zoom: spotZoom() });
+  }
+  function openTrip(trip: SavedTrip) {
+    setPinEditor({ phase: 'idle' });
+    setSpotList(undefined);
+    const matching = Object.keys(sessions).find((id) =>
+      sessions[id].tripId === trip.id &&
+      JSON.stringify(sessions[id].route) === JSON.stringify(trip.stops),
+    );
+    const key = matching ?? (Object.hasOwn(sessions, trip.id) ? trip.id : 'trip:' + crypto.randomUUID());
+    if (!Object.hasOwn(sessions, key)) {
+      patchSession({ route: trip.stops, tripId: trip.id, style: trip.style }, key);
+    }
+    if (isTripStyle(trip.style)) setActivityStyle(trip.style);
+    setScope(key);
+    select(undefined);
+    setPlanning(true);
+    editProfile(false);
+    setTab('');
+    fly(null);
+  }
+  function close() {
+    select(undefined);
+    setPlanning(false);
+    document.querySelector<HTMLButtonElement>(planning ? '.library-trigger' : '.explore-trigger')
+      ?.focus({ preventScroll: true });
+  }
+  useEffect(() => {
+    if (tab === 'Breaks') exploreHeading.current?.focus({ preventScroll: true });
+  }, [tab]);
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (newPin || placingPin) {
+        setPinEditor({ phase: 'idle' });
+        document.querySelector<HTMLButtonElement>('.explore-trigger')?.focus();
+      } else if (editingProfile) {
+        editProfile(false);
+        document.querySelector<HTMLButtonElement>('.profile-trigger')?.focus();
+      } else if (tab === 'List spots') {
+        setTab('Lists');
+      } else if (tab) {
+        setTab('');
+        const trigger = tab === 'Lists' ? '.lists-trigger' : tab === 'Library' ? '.library-trigger' : '.explore-trigger';
+        document.querySelector<HTMLButtonElement>(trigger)?.focus();
+      } else if (selected || planning) close();
+    }
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [selected, tab, editingProfile, planning, newPin, placingPin]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('tidefolk-profile', JSON.stringify(profile));
+    } catch {}
+  }, [profile]);
+  useEffect(() => {
+    for (const [key, session] of Object.entries(sessions)) {
+      const previous = persistedSessions.current[key];
+      if (session !== previous && (hasTripConversation(key, session) || (previous && hasTripConversation(key, previous)))) {
+        persistConversation(key, session, accountId);
+      }
+    }
+    persistedSessions.current = sessions;
+  }, [sessions, accountId]);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === null || (!accountId && event.key === 'tidefolk-trips') ||
+        event.key.startsWith(tripStoragePrefix(accountId))) setTrips(readTrips(accountId));
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [accountId]);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      const key = event.key;
+      if (key === null || key === personalKey || key === 'tidefolk-favourites' ||
+        key.startsWith(bookmarkPrefix) || key.startsWith(personalPrefix)) {
+        const personal = readPersonal();
+        setPersonal(personal);
+        save(readBookmarks(personal));
+      }
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
+  useEffect(() => {
+    try { localStorage.setItem('tidefolk-map-mode', JSON.stringify(mapLayer)); } catch {}
+  }, [mapLayer]);
+  useEffect(() => {
+    try { localStorage.setItem('tidefolk-library-section', JSON.stringify(librarySection)); } catch {}
+  }, [librarySection]);
+  useEffect(() => {
+    let active = true;
+    const c = new AbortController();
+    load({});
+    if (explored)
+      fetch(
+        '/api/forecast?' +
+          new URLSearchParams({
+            region: explored,
+            profile: JSON.stringify(profile),
+            when,
+          }),
+        { signal: c.signal },
+      )
+        .then((r) => r.json())
+        .then((r) => {
+          if (active) load(r);
+        })
+        .catch(() => {});
+    return () => {
+      active = false;
+      c.abort();
+    };
+  }, [explored, profile, when]);
+  useEffect(() => {
+    detail(undefined);
+    if (!selected) return;
+    const c = new AbortController();
+    fetch('/api/forecast?id=' + selected.id, { signal: c.signal })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!c.signal.aborted) detail(d ?? undefined);
+      })
+      .catch(() => {});
+    return () => c.abort();
+  }, [selected]);
+  const current = data?.spotId === selected?.id ? data : undefined;
+  const openBreak = selected?.origin === 'personal' && current?.timezone
+    ? personalSpot(selected.id, selected.name, current.timezone) : selected;
+  const markers = useMemo(
+    () =>
+      openBreak && current
+        ? {
+            ...readings,
+            [openBreak.id]: conditions(openBreak, profile, when, current, Date.now(),
+              hour ? current.hours.find((reading) => Date.parse(reading.time) === Date.parse(hour)) ?? null : undefined),
+          }
+        : readings,
+    [openBreak, current, profile, when, readings, hour],
+  );
+  const reading = selected
+    ? (hour && !current ? conditions(selected, profile, when, undefined, Date.now(), null)
+      : markers[selected.id] ?? conditions(selected, profile, when))
+    : undefined;
+  const list = area ? nearbyBreaks(area, profile.activity).map(({ spot }) => spot)
+    : (breakIds.length ? spots : activitySpots)
+      .filter((s) => breakIds.length ? breakIds.includes(s.id) : !region || s.region === region);
+  function openMapList(list: FollowedList) {
+    setMapLayer(list.id);
+    setTab('List spots');
+  }
+  function showVenue(id: string) {
+    const venue = spots.find((item) => item.id === id);
+    if (venue) fly({ lon: venue.lon, lat: venue.lat, zoom: 5 });
+  }
+  function closeLists() {
+    setTab('');
+    document.querySelector<HTMLButtonElement>('.lists-trigger')?.focus();
+  }
+  function closeExplore() {
+    setTab('');
+    document.querySelector<HTMLButtonElement>('.explore-trigger')?.focus();
+  }
+  function openExplore() {
+    setPinEditor({ phase: 'idle' });
+    setMapLayer('explore');
+    setRegion(area?.name || explored);
+    setBreakIds([]);
+    setListLimit(60);
+    editProfile(false);
+    setTab('Breaks');
+  }
+  function openTripPlanner() {
+    setScope('trip:' + crypto.randomUUID());
+    setPlanning(true);
+    select(undefined);
+    setTab('');
+    editProfile(false);
+  }
+  function newConversation() {
+    if (planning || route.length || session.tripId) {
+      setScope('trip:' + crypto.randomUUID());
+    } else {
+      patchSession(EMPTY_SESSION);
+    }
+  }
+  function openLibrary() {
+    setPinEditor({ phase: 'idle' });
+    setTab('Library');
+    editProfile(false);
+  }
+  function setBookmark(id: string, selected: boolean) {
+    try { localStorage.setItem(bookmarkPrefix + id, JSON.stringify(selected)); } catch {}
+    save((all) => selected ? [...new Set([...all, id])] : all.filter((savedId) => savedId !== id));
+  }
+  function toggleBookmark(spot: Spot) {
+    if (accountId) {
+      if (saved.includes(spot.id)) {
+        void alerts.stopWatching(spot.id, () => cloud.bookmark(spot, false));
+      } else void cloud.bookmark(spot, true);
+      return;
+    }
+    if (saved.includes(spot.id)) {
+      alerts.clear(spot.id);
+      setBookmark(spot.id, false);
+    } else setBookmark(spot.id, true);
+  }
+  function openAlert(spot: Spot, time: string) {
+    const style = alerts.preferences[spot.id];
+    if (style) setActivityStyle(style);
+    openSpot(spot);
+    setHour(time);
+  }
+  useEffect(() => {
+    function openLink(id: unknown, time: unknown) {
+      if (typeof time !== 'string' || !Number.isFinite(Date.parse(time))) return;
+      const spot = bookmarks.find((entry) => entry.id === id);
+      if (spot) openAlert(spot, time);
+    }
+    const url = new URL(location.href);
+    const id = url.searchParams.get('spot');
+    if (id && (!accountId || cloud.data)) {
+      const time = url.searchParams.get('at');
+      const spot = bookmarks.find((entry) => entry.id === id) ?? spots.find((entry) => entry.id === id);
+      if (spot) {
+        if (time && Number.isFinite(Date.parse(time))) openAlert(spot, time);
+        else openSpot(spot);
+      }
+      url.searchParams.delete('spot');
+      url.searchParams.delete('at');
+      history.replaceState(history.state, '', url);
+    }
+    function onNotification(event: MessageEvent) {
+      if (event.data?.kind === 'spot-alert') openLink(event.data.spot, event.data.at);
+    }
+    navigator.serviceWorker?.addEventListener('message', onNotification);
+    return () => navigator.serviceWorker?.removeEventListener('message', onNotification);
+  }, [accountId, cloud.data, bookmarks, alerts.preferences, scope, selected]);
+  function locate(lon: number, lat: number, name: string, timezone?: string) {
+    setPinEditor({ phase: 'idle' });
+    select(undefined);
+    setPlanning(false);
+    editProfile(false);
+    setArea({ lon, lat, name, timezone });
+    setRegion(name);
+    setBreakIds([]);
+    setListLimit(60);
+    setMapLayer('explore');
+    fly({ lon, lat, zoom: 9 });
+    setTab('Breaks');
+  }
+  function placePin(lat: number, lon: number) {
+    setPinEditor((editor) => editor.phase === 'placing'
+      ? { phase: 'naming', activity: editor.activity, pin: { lat, lon, name: '' } } : editor);
+  }
+  async function savePin(pin: MapPlace) {
+    if (pinEditor.phase !== 'naming') return;
+    const id = personalSpotId(pin.lat, pin.lon, pinEditor.activity);
+    const spot = personalSpot(id, pin.name, pin.timezone);
+    if (!spot) return;
+    if (accountId) {
+      // Navigating away while the save is pending dismisses the editor. Do not pull the rider back.
+      const stillNaming = () => {
+        const editor = currentPinEditor.current;
+        return editor.phase === 'naming' && editor.pin.lat === pin.lat && editor.pin.lon === pin.lon;
+      };
+      if (!cloudBusy && await cloud.bookmark(spot, true) && stillNaming()) openSpot(spot);
+      return;
+    }
+    const entry = { id, name: spot.name, timezone: pin.timezone };
+    try { localStorage.setItem(personalPrefix + id, JSON.stringify(entry)); } catch {}
+    setPersonal((all) => [entry, ...all.filter((previous) => previous.id !== id)]);
+    setBookmark(id, true);
+    openSpot(spot);
+  }
+  return (
+    <>
+      <header className="top">
+        <a className="brand" href={import.meta.env.BASE_URL}>
+          <img src={import.meta.env.BASE_URL + 'favicon.svg'} alt="" />
+          tidefolk
+        </a>
+        <nav aria-label="Atlas controls">
+          {account.configured && (accountId
+            ? <button className="account-trigger signed-in" type="button" aria-label="Your account" onClick={openAccount}>
+                <UserRound size={17} /> <span>Account</span>
+              </button>
+            : <button className="account-trigger" type="button" disabled={account.busy}
+                onClick={() => void account.signIn()}>
+                <UserRound size={17} /> <span>{account.busy ? 'Opening Google…' : 'Sign in'}</span>
+              </button>)}
+          <button className="library-trigger" type="button" aria-label="Library" aria-expanded={tab === 'Library'}
+            onClick={() => tab === 'Library' ? setTab('') : openLibrary()}>
+            <LibraryBig size={18} /> <span>Library</span>
+            {matchingAlert && <span className="library-alert-dot" role="img" aria-label="Upcoming conditions" />}
+          </button>
+          <button className="profile-trigger" type="button" aria-label={'Riding profile: ' + profileNames[activityStyle]}
+            aria-expanded={editingProfile}
+            onClick={() => { setPinEditor({ phase: 'idle' }); if (tab) setTab(''); editProfile(!editingProfile); }}>
+            <SlidersHorizontal size={17} /> <span>{profileNames[activityStyle]}</span>
+          </button>
+        </nav>
+      </header>
+      <main>
+        <Sponsor activity={profile.activity} />
+        <AppStoreLink />
+        <div className="mapcol">
+          <AtlasMap
+            target={target}
+            followedList={mapList}
+            competition={competition}
+            exploring={exploring}
+            bookmarks={saved}
+            personal={personal}
+            placingPin={placingPin}
+            onPin={placePin}
+            activity={profile.activity}
+            showSwell={activityStyle !== 'freeride'}
+            spot={tab ? undefined : selected}
+            hour={reading?.hour}
+            selectedId={tab ? undefined : selected?.id}
+            panelOpen={(!!selected || planning) && !tab}
+            readings={markers}
+            route={route}
+            onSpot={openSpot}
+            onRegion={openRegion}
+            onExplore={explore}
+          />
+          <div className="float">
+            <Search choose={openSpot} locate={locate} activity={profile.activity} personal={personal} />
+            {placingPin && <div className="notice pin-notice" role="status">
+              Choose a point on the map.
+              <button className="text-action" onClick={() => setPinEditor({ phase: 'idle' })}>Cancel</button>
+            </div>}
+          </div>
+          <div className="map-actions">
+            <div className="map-switch" role="group" aria-label="Map layer">
+              <button type="button" className="explore-trigger" aria-pressed={exploring}
+                aria-expanded={tab === 'Breaks'} aria-controls={tab === 'Breaks' ? 'map-explore' : undefined}
+                onClick={() => tab === 'Breaks' && exploring ? closeExplore() : openExplore()}>
+                <Compass size={16} /> Explore
+              </button>
+              <button type="button" className="lists-trigger" aria-expanded={listsOpen} data-active={!exploring}
+                aria-controls={listsOpen ? 'map-lists' : undefined}
+                onClick={() => {
+                  if (listsOpen) closeLists();
+                  else { setPinEditor({ phase: 'idle' }); editProfile(false); setTab('Lists'); }
+                }}>
+                <Layers size={16} /> Lists
+              </button>
+            </div>
+            {tab === 'Breaks' && (
+              <aside className="index map-menu" id="map-explore" aria-label="Explore breaks">
+                <header>
+                  <h2 ref={exploreHeading} tabIndex={-1}>{region || ('Explore ' + activityName.toLowerCase() + ' spots')}</h2>
+                  <button aria-label="Close explore" onClick={closeExplore}><X size={18} /></button>
+                </header>
+                <div className="rows">
+                  {list.slice(0, listLimit).map((s) => (
+                    <button className="row" key={s.id} onClick={() => openSpot(s)}>
+                      <span>
+                        <strong>{s.name}</strong>
+                        <small>{spotPlaces[s.id]} · {readings[s.id]?.label ?? s.country}</small>
+                      </span>
+                      <ArrowUpRight size={15} />
+                    </button>
+                  ))}
+                  {!list.length && <p className="library-empty-note">No mapped {activityName.toLowerCase()} spots nearby.</p>}
+                </div>
+                <div className="map-menu-actions">
+                  {list.length > listLimit && <button className="text-action" onClick={() => setListLimit(listLimit + 60)}>Show more</button>}
+                  {region && <button className="text-action" onClick={() => { setRegion(''); setBreakIds([]); setArea(undefined); setListLimit(60); }}>
+                    All {activityName.toLowerCase()} spots
+                  </button>}
+                  <button className="text-action" onClick={() => {
+                    setPinEditor(area ? { phase: 'naming', activity: profile.activity, pin: area }
+                      : { phase: 'placing', activity: profile.activity });
+                    setTab('');
+                  }}><MapPinPlus size={15} /> Add a spot</button>
+                </div>
+              </aside>
+            )}
+            {listsOpen && (
+              <MapLists lists={[savedList, ...followedLists]} active={activeList}
+                listed={tab === 'List spots' ? activeList : undefined}
+                openList={openMapList} goBack={() => setTab('Lists')}
+                close={closeLists}
+                openSpot={(spot) => openSpot(spot, activeList)}
+                readings={markers} origin={listOrigin} setOrigin={setListOrigin}
+                personal={personal} season={season} showVenue={showVenue}
+              />
+            )}
+          </div>
+        </div>
+        {tab === 'Library' && (
+          <Library
+            section={librarySection} setSection={setLibrarySection}
+            bookmarks={bookmarks} alerts={alerts} openAlert={openAlert}
+            guest={!accountId}
+            loadingPlaces={cloudBusy} accountError={cloud.error}
+            accountPanel={<AccountPanel session={account} library={cloud} bookmarks={bookmarks} openSpot={openSpot}
+              browserSpots={localSaved.filter((id) => !saved.includes(id)).length}
+              importPlaces={() => void cloud.importPlaces([...spots, ...browserPersonal]
+                .filter((spot) => localSaved.includes(spot.id) && !saved.includes(spot.id)), readPreferences())} />}
+            drafts={drafts} trips={trips} openSpot={openSpot} openTrip={openTrip}
+            discover={() => setTab('Lists')}
+            plan={openTripPlanner}
+            close={() => { setTab(''); document.querySelector<HTMLButtonElement>('.library-trigger')?.focus(); }}
+          />
+        )}
+        {selected && openBreak && reading && (
+          <SpotPanel
+            key={scope + '|' + selected.id}
+            hidden={!!tab}
+            messages={session.messages}
+            saveMessages={(messages, route) => patchSession(route === undefined ? { messages } : { messages, route, style: activityStyle })}
+            draft={session.draft}
+            setDraft={(draft) => patchSession({ draft, style: session.style ?? activityStyle })}
+            spot={openBreak}
+            reading={reading}
+            data={current}
+            profile={profile}
+            activityStyle={activityStyle}
+            chooseActivity={setActivityStyle}
+            when={when}
+            setWhen={(time) => { setHour(undefined); setWhen(time); }}
+            selectedHour={hour}
+            selectHour={setHour}
+            followedListId={mapList?.id}
+            openNearby={(spot) => openSpot(spot, spotList)}
+            backToList={spotList ? () => openMapList(spotList) : undefined}
+            fitNearby={(breaks) => fly({ fit: breaks })}
+            saved={saved.includes(selected.id)}
+            toggle={() => toggleBookmark(selected)}
+            alertActive={!!alerts.preferences[selected.id]}
+            toggleAlert={() => alerts.toggle(selected)}
+            actionsDisabled={cloudBusy}
+            accountError={cloud.error}
+            social={<LocalRiders spot={selected} session={account} library={cloud} saved={saved.includes(selected.id)} />}
+            close={close}
+            route={route}
+            openStop={(id) => openSpot(spots.find((s) => s.id === id)!)}
+            openMention={openMention}
+            saveTrip={saveTrip}
+            tripSaved={tripSaved}
+            updateTrip={!!savedTrip}
+            focusComposer={false}
+            resetConversation={newConversation}
+            signInToChat={signInToChat}
+          />
+        )}
+        {newPin && (
+          <aside className="index personal-editor" aria-label="Add a spot">
+            <header><h2>Add a spot</h2><button aria-label="Close add spot" onClick={() => setPinEditor({ phase: 'idle' })}><X size={18} /></button></header>
+            <form onSubmit={(event) => { event.preventDefault(); if (newPin.name.trim()) savePin(newPin); }}>
+              <label>Spot name <input autoFocus required maxLength={100} value={newPin.name}
+                onChange={(event) => setPinEditor((editor) => editor.phase === 'naming'
+                  ? { ...editor, pin: { ...editor.pin, name: event.target.value } } : editor)} /></label>
+              <small>{pinEditor.phase === 'naming' && pinEditor.activity === 'surf' ? 'Surf' : 'Windsurf'} · {newPin.lat.toFixed(4)}, {newPin.lon.toFixed(4)}</small>
+              {cloud.error && <p role="alert">{cloud.error}</p>}
+              <button className="plan-trip" type="submit" disabled={cloudBusy}>Save spot</button>
+            </form>
+          </aside>
+        )}
+        {planning && (
+          <aside className="panel trip-planner" aria-label="Trip planner" hidden={!!tab}>
+            <Planner key={scope} profile={profile} when="now" view={{ followedListId: mapList?.id }}
+              messages={session.messages} saveMessages={(messages, route) => patchSession(route === undefined ? { messages } : { messages, route, style: activityStyle })}
+              draft={session.draft} setDraft={(draft) => patchSession({ draft, style: session.style ?? activityStyle })}
+              route={route}
+              openStop={(id) => openSpot(spots.find((s) => s.id === id)!)}
+              openMention={openMention}
+              saveTrip={saveTrip} tripSaved={tripSaved} updateTrip={!!savedTrip}
+              focusComposer resetConversation={newConversation} signInToChat={signInToChat}>
+              <div className="spotbody">
+                <header><h2>Plan a trip</h2><button aria-label="Close trip planner" onClick={close}><X size={18} /></button></header>
+              </div>
+            </Planner>
+          </aside>
+        )}
+        {editingProfile && (
+          <ProfileEditor style={activityStyle} choose={setActivityStyle}
+            close={() => { editProfile(false); document.querySelector<HTMLButtonElement>('.profile-trigger')?.focus(); }}
+          />
+        )}
+      </main>
+    </>
+  );
 }
-createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);
+function Tidefolk() {
+  const account = useAccountSession(launch.intent.signInError);
+  if (account.checking) return <p className="account-startup" role="status">Opening Tidefolk…</p>;
+  return <App key={account.id ?? 'guest'} account={account} />;
+}
+createRoot(document.getElementById('root')!).render(<Tidefolk />);

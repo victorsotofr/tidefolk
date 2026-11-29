@@ -1,0 +1,9 @@
+{
+  "framework": "vite",
+  "functions": {
+    "api/*.ts": {
+      "includeFiles": "public/data/forecasts.json",
+      "maxDuration": 60
+    }
+  }
+}

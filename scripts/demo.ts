@@ -1,5 +1,5 @@
 import { mkdir,writeFile } from 'node:fs/promises';
-import { spots } from '../src/catalogue.ts';
+import { curatedSpots as spots } from '../src/catalogue.ts';
 import { localTime } from '../src/engine.ts';
 import type { ForecastBundle, ForecastHour } from '../src/types.ts';
 const anchor=new Date(); anchor.setUTCHours(0,0,0,0);

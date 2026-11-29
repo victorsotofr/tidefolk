@@ -1,74 +1,40 @@
-name: Verify, refresh and publish pilot
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
-  schedule:
-    - cron: '17 */6 * * *'
+name: Verify Tidefolk
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
-  pages: write
-  id-token: write
-concurrency:
-  group: tidefolk-pages
-  cancel-in-progress: false
 jobs:
-  publish:
+  verify:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      # Commit the generated package-lock.json after the first successful install.
-      - name: Install pinned dependencies
-        run: |
-          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          cache: npm
+      - run: npm ci
       - run: npm test
-      - run: npm run typecheck
+      - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
-      - name: Save browser results and screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: browser-results
-          path: test-results/
-          if-no-files-found: ignore
-      - name: Restore shared live snapshots
-        uses: actions/cache/restore@v4
-        with:
-          path: public/data/forecasts.json
-          key: forecast-unused-${{ github.run_id }}
-          restore-keys: forecast-v1-
-      - name: Refresh forecasts (retain old timestamps on failure)
-        id: refresh
-        continue-on-error: true
-        run: npm run refresh
-      - name: Save snapshots, including partial failures
-        uses: actions/cache/save@v4
-        if: always()
-        with:
-          path: public/data/forecasts.json
-          key: forecast-v1-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Announce refresh problems
-        if: steps.refresh.outcome == 'failure'
-        run: echo '::warning::Forecast refresh incomplete. Site displays missing/stale data explicitly.'
-      - name: Build
+      - run: npm run test:browser -- tests/browser/account.spec.ts
         env:
-          BASE_PATH: /${{ github.event.repository.name }}/
-        run: npm run build
-      # Pages needs a public repo on the free plan; set repo variable PAGES_ENABLED=true once it is.
-      - if: vars.PAGES_ENABLED == 'true'
-        uses: actions/configure-pages@v5
-      - if: vars.PAGES_ENABLED == 'true'
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-      - name: Publish
-        if: vars.PAGES_ENABLED == 'true'
-        id: deploy
-        uses: actions/deploy-pages@v4
+          VITE_SUPABASE_URL: https://accounts.tidefolk.test
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_test
+      - run: psql -X -h 127.0.0.1 -U postgres -d postgres -f tests/db/accounts.sql
+      - run: bash tests/db/accounts-concurrency.sh
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: postgres

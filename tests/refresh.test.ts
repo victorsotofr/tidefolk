@@ -19,3 +19,41 @@ test('live refresh sets source and fresh timestamp only after both providers val
  const marine={hourly:{time:[1000],wave_height:[1],swell_wave_height:[.8],swell_wave_period:[10],swell_wave_direction:[220]},hourly_units:{wave_height:'m',swell_wave_height:'m',swell_wave_period:'s'}};
  const b=await collectForecasts([spots[0]],previous,async input=>Response.json(String(input).includes('marine-api')?marine:weather),noPause,()=> '2026-10-22T12:00Z');assert.equal(b.failures.length,0);assert.equal(b.snapshots[0].kind,'live');assert.equal(b.snapshots[0].fetchedAt,'2026-10-22T12:00Z');assert.equal(b.snapshots[0].hours[0].wind,20);
 });
+
+test('a provider timeout retries once, and inland spots avoid the marine provider', async () => {
+ const weather={hourly:{time:[1000],wind_speed_10m:[20],wind_gusts_10m:[23],wind_direction_10m:[300],is_day:[1]},hourly_units:{wind_speed_10m:'kn',wind_gusts_10m:'kn'}};
+ let calls=0;
+ const b=await collectForecasts([{ ...spots[0], inland: true }],null,async input=>{
+   assert.ok(!String(input).includes('marine-api'));
+   if (++calls===1) throw new DOMException('timeout', 'TimeoutError');
+   return Response.json(weather);
+ },noPause,()=> '2026-10-22T12:00Z');
+ assert.equal(calls,2);
+ assert.equal(b.failures.length,0);
+ assert.equal(b.snapshots[0].hours[0].wind,20);
+ assert.equal(b.snapshots[0].hours[0].waterTemperature,null);
+});
+
+test('fallback keeps the newest live forecast when a shared copy trails local memory', async () => {
+ const { latestLiveForecast } = await import('../server/forecast.ts');
+ const newer={...old,fetchedAt:'2026-10-20T03:00Z'};
+ const mismatched={...newer,spotId:'another-spot',fetchedAt:'2026-10-20T05:00Z'};
+ const demo={...newer,kind:'demo' as const,fetchedAt:'2026-10-20T06:00Z'};
+ assert.equal(latestLiveForecast(old.spotId,newer,old,mismatched,demo),newer);
+});
+
+test('commercial forecast calls use dedicated hosts without serializing credentials', async () => {
+  const { providerUrls, normalise } = await import('../src/adapters.ts');
+  const secret = 'fixture-commercial-key';
+  const spot = { ...spots[0], inland: true };
+  const { weather, marine } = providerUrls(spot, secret);
+  assert.equal(new URL(weather).hostname, 'customer-api.open-meteo.com');
+  assert.equal(new URL(marine).hostname, 'customer-marine-api.open-meteo.com');
+  assert.equal(new URL(marine).searchParams.get('apikey'), secret);
+  const snapshot = normalise(spot, {
+    hourly: { time: [1000], wind_speed_10m: [20], wind_gusts_10m: [23] },
+    hourly_units: { wind_speed_10m: 'kn', wind_gusts_10m: 'kn' },
+  }, {});
+  assert.ok(!JSON.stringify(snapshot).includes(secret));
+  assert.equal(new URL(snapshot.source.weather).searchParams.has('apikey'), false);
+});
